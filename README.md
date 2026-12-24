@@ -1,10 +1,8 @@
+
 <p align="center">
   <img src="saint.svg" alt="pulsefetch: live system stats for your terminal" width="100%">
 </p>
 
-
-# Saint-Map
-saints all over the world
 # Saint Map
 
 An interactive, single-file web application for exploring Christian saints across modern countries, historical regions, and special categories on a rotating 3D orthographic globe.
