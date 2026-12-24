@@ -7,7 +7,7 @@
 
 An interactive, single-file web application for exploring Christian saints across modern countries, historical regions, and special categories on a rotating 3D orthographic globe.
 
-## Features
+##  Features
 
 * **Rotating 3D Globe:** Built with D3.js (`d3.geoOrthographic`) and TopoJSON (`world-atlas`), featuring hover tooltips, country border highlights, drag-to-rotate, scroll-to-zoom, auto-rotation toggle, and view reset.
 * **Light & Geometric Backdrop:** Crisp white canvas accented by slowly drifting compass rings and connected geometric nodes.
