@@ -1,3 +1,8 @@
+<p align="center">
+  <img src="saint.svg" alt="pulsefetch: live system stats for your terminal" width="100%">
+</p>
+
+
 # Saint-Map
 saints all over the world
 # Saint Map
