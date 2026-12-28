@@ -1,0 +1,1685 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Saint Map — Interactive Globe of Christian Saints</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Fonts: Cinzel (sacred serif headings) & Inter (clean UI) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet" />
+
+  <!-- D3.js v7 & TopoJSON Client v3 -->
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+  <script src="https://unpkg.com/topojson-client@3"></script>
+
+  <style>
+    :root {
+      --bg-deep: #ffffff;
+      --gold-primary: #9c7424;
+      --gold-glow: rgba(156, 116, 36, 0.24);
+      --gold-soft: rgba(232, 209, 146, 0.35);
+      --glass-bg: rgba(255, 255, 255, 0.88);
+      --glass-border: rgba(156, 116, 36, 0.30);
+      --glass-border-subtle: rgba(30, 41, 59, 0.10);
+      --text-primary: #1e293b;
+      --text-muted: #52627a;
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    .font-serif-sacred { font-family: 'Cinzel', Georgia, serif; }
+
+    .cosmos-bg {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      background:
+        radial-gradient(ellipse 68% 58% at 50% 45%, #fffdf8 0%, #f7f9fc 58%, #eef2f7 100%);
+      pointer-events: none;
+      overflow: hidden;
+    }
+
+    /* Peaceful slowly drifting ambient light orbs */
+    .peaceful-orb {
+      position: absolute;
+      border-radius: 50%;
+      filter: blur(72px);
+      opacity: 0.55;
+      pointer-events: none;
+      transition: opacity 0.6s ease;
+      will-change: transform;
+    }
+    .peaceful-orb-1 {
+      width: 52vw; height: 52vw;
+      top: -18vw; left: -12vw;
+      background: radial-gradient(circle, rgba(247, 232, 196, 0.72) 0%, rgba(247, 232, 196, 0) 70%);
+      animation: driftOrbA 26s ease-in-out infinite alternate;
+    }
+    .peaceful-orb-2 {
+      width: 48vw; height: 48vw;
+      bottom: -16vw; right: -10vw;
+      background: radial-gradient(circle, rgba(208, 224, 245, 0.68) 0%, rgba(208, 224, 245, 0) 70%);
+      animation: driftOrbB 32s ease-in-out infinite alternate;
+    }
+    .peaceful-orb-3 {
+      width: 38vw; height: 38vw;
+      top: 28vh; right: 18vw;
+      background: radial-gradient(circle, rgba(242, 226, 206, 0.48) 0%, rgba(242, 226, 206, 0) 72%);
+      animation: driftOrbC 29s ease-in-out infinite alternate;
+    }
+
+    @keyframes driftOrbA {
+      0% { transform: translate(0, 0) scale(1); }
+      100% { transform: translate(8vw, 6vh) scale(1.12); }
+    }
+    @keyframes driftOrbB {
+      0% { transform: translate(0, 0) scale(1); }
+      100% { transform: translate(-7vw, -8vh) scale(1.1); }
+    }
+    @keyframes driftOrbC {
+      0% { transform: translate(0, 0) scale(0.95); }
+      100% { transform: translate(-5vw, 7vh) scale(1.15); }
+    }
+
+    body.bg-motion-off .peaceful-orb {
+      animation-play-state: paused !important;
+      opacity: 0.22;
+    }
+    body.bg-motion-off #starfield {
+      opacity: 0.35;
+    }
+
+    #starfield {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      opacity: 1;
+      transition: opacity 0.6s ease;
+    }
+
+    #globe-stage {
+      position: fixed;
+      inset: 0;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.85s cubic-bezier(0.22, 1, 0.36, 1);
+      touch-action: none;
+    }
+
+    #globe-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: grab;
+      touch-action: none;
+    }
+    #globe-canvas:active { cursor: grabbing; }
+
+    .glass-panel {
+      background: var(--glass-bg);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid var(--glass-border-subtle);
+      box-shadow: 0 10px 28px rgba(15, 23, 42, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+    }
+
+    .glass-panel-gold {
+      background: rgba(255, 251, 242, 0.92);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      border: 1px solid var(--glass-border);
+      box-shadow: 0 16px 40px rgba(84, 62, 32, 0.14), 0 0 24px rgba(180, 128, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+    }
+
+    #saints-drawer {
+      position: fixed;
+      top: 0; right: 0; bottom: 0;
+      width: min(560px, 100vw);
+      z-index: 40;
+      transform: translateX(102%);
+      opacity: 0;
+      transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.4s ease;
+      display: flex;
+      flex-direction: column;
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+    #saints-drawer.open { transform: translateX(0); opacity: 1; }
+
+    .custom-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+    .custom-scroll::-webkit-scrollbar-track { background: transparent; }
+    .custom-scroll::-webkit-scrollbar-thumb { background: rgba(166, 116, 40, 0.28); border-radius: 999px; }
+    .custom-scroll::-webkit-scrollbar-thumb:hover { background: rgba(166, 116, 40, 0.5); }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    .saint-card {
+      background: rgba(255, 255, 255, 0.72);
+      border: 1px solid rgba(120, 96, 62, 0.14);
+      transition: all 0.22s ease;
+    }
+    .saint-card:hover {
+      background: rgba(255, 248, 230, 0.96);
+      border-color: rgba(166, 116, 40, 0.45);
+      box-shadow: 0 8px 20px rgba(84, 62, 32, 0.08);
+      transform: translateY(-1px);
+    }
+
+    .jump-pill {
+      background: rgba(255, 255, 255, 0.92);
+      border: 1px solid rgba(30, 41, 59, 0.14);
+      color: var(--text-primary);
+      transition: all 0.22s ease;
+      white-space: nowrap;
+    }
+    .jump-pill:hover, .jump-pill.active {
+      background: rgba(166, 116, 40, 0.14);
+      border-color: rgba(166, 116, 40, 0.65);
+      color: #6f4910;
+      box-shadow: 0 4px 14px rgba(166, 116, 40, 0.16);
+    }
+
+    #globe-tooltip {
+      position: fixed;
+      z-index: 30;
+      pointer-events: none;
+      opacity: 0;
+      transform: translate(-50%, -125%) scale(0.95);
+      transition: opacity 0.16s ease, transform 0.16s ease;
+    }
+    #globe-tooltip.visible { opacity: 1; transform: translate(-50%, -125%) scale(1); }
+
+    @keyframes softPulse { 0%, 100% { opacity: 0.65; } 50% { opacity: 1; } }
+    .pulse-dot { animation: softPulse 2.4s ease-in-out infinite; }
+
+    #cloud-veil {
+      position: fixed; inset: 0; z-index: 45; pointer-events: none;
+      opacity: 0; visibility: hidden;
+      transition: opacity 0.45s ease, visibility 0.45s ease;
+      overflow: hidden;
+    }
+    #cloud-veil.active { opacity: 1; visibility: visible; }
+    .cloud-puff {
+      position: absolute; border-radius: 50%;
+      background: radial-gradient(circle, rgba(255, 253, 248, 0.96) 0%, rgba(247, 241, 229, 0.84) 48%, rgba(247, 241, 229, 0) 74%);
+      filter: blur(18px); transform: scale(0.35); opacity: 0;
+    }
+    #cloud-veil.active .cloud-puff { animation: cloudRush 1.35s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+    @keyframes cloudRush {
+      0% { transform: scale(0.35) translate(0, 0); opacity: 0; }
+      38% { opacity: 0.98; }
+      100% { transform: scale(2.85) translate(var(--tx, 0px), var(--ty, 0px)); opacity: 0; }
+    }
+
+    #corridor-overlay {
+      position: fixed; inset: 0; z-index: 38;
+      opacity: 0; visibility: hidden; transform: scale(1.04);
+      transition: opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1), transform 0.75s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.65s;
+      overflow: hidden; background: #f8f5ee;
+    }
+    #corridor-overlay.open { opacity: 1; visibility: visible; transform: scale(1); }
+
+    .corridor-sky {
+      position: absolute; top: 0; left: 0; right: 0; height: 56%;
+      background:
+        radial-gradient(ellipse 62% 54% at 50% 96%, rgba(255, 246, 214, 0.96) 0%, rgba(242, 218, 166, 0.42) 44%, transparent 78%),
+        linear-gradient(180deg, #dde7f3 0%, #eef2f7 44%, #f8f4ec 78%, #fbf5e6 100%);
+      overflow: hidden;
+    }
+    .corridor-sunbeams {
+      position: absolute; left: 50%; top: 54%; width: 140vw; height: 95vh;
+      transform: translate(-50%, -95%);
+      background: repeating-conic-gradient(
+        from 200deg at 50% 100%,
+        rgba(255, 248, 224, 0.24) 0deg 6deg,
+        transparent 6deg 18deg
+      );
+      mask-image: radial-gradient(ellipse 58% 72% at 50% 100%, rgba(0, 0, 0, 0.9) 0%, transparent 76%);
+      -webkit-mask-image: radial-gradient(ellipse 58% 72% at 50% 100%, rgba(0, 0, 0, 0.9) 0%, transparent 76%);
+      pointer-events: none;
+    }
+    .corridor-hills {
+      position: absolute; left: -5%; right: -5%; bottom: 44%; height: 150px;
+      pointer-events: none;
+      background:
+        radial-gradient(ellipse 46% 88% at 14% 100%, rgba(196, 184, 160, 0.42) 0%, transparent 74%),
+        radial-gradient(ellipse 42% 80% at 86% 100%, rgba(196, 184, 160, 0.38) 0%, transparent 74%),
+        radial-gradient(ellipse 52% 64% at 50% 100%, rgba(226, 212, 184, 0.45) 0%, transparent 72%);
+      filter: blur(2px);
+    }
+    .corridor-horizon-glow {
+      position: absolute; left: 50%; top: 54%; width: 150vw; height: 220px;
+      transform: translate(-50%, -50%);
+      background: radial-gradient(ellipse at center, rgba(255, 253, 245, 0.98) 0%, rgba(247, 232, 196, 0.62) 38%, rgba(247, 241, 229, 0) 74%);
+      pointer-events: none;
+    }
+    .corridor-land {
+      position: absolute; bottom: 0; left: 0; right: 0; height: 46%;
+      background: linear-gradient(180deg, #f3ece0 0%, #e7dcc8 28%, #d6c5a5 72%, #c3ae86 100%);
+      overflow: hidden;
+    }
+    .corridor-land-grid { position: absolute; inset: 0; perspective: 560px; overflow: hidden; }
+    .corridor-land-plane {
+      position: absolute; left: -50%; right: -50%; top: 0; height: 220%;
+      transform-origin: 50% 0%; transform: rotateX(74deg);
+      background-image:
+        linear-gradient(rgba(156, 116, 36, 0.10) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(156, 116, 36, 0.09) 1px, transparent 1px);
+      background-size: 96px 96px;
+      mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.65) 28%, rgba(0, 0, 0, 0.95) 100%);
+      -webkit-mask-image: linear-gradient(180deg, transparent 0%, rgba(0, 0, 0, 0.65) 28%, rgba(0, 0, 0, 0.95) 100%);
+    }
+    .corridor-path {
+      position: absolute; bottom: 0; left: 50%; width: 120vw; height: 46%;
+      transform: translateX(-50%);
+      clip-path: polygon(49.2% 0%, 50.8% 0%, 72% 100%, 28% 100%);
+      background: linear-gradient(180deg, rgba(255, 253, 247, 0.92) 0%, rgba(250, 244, 232, 0.78) 42%, rgba(235, 224, 200, 0.68) 100%);
+      box-shadow: inset 0 0 60px rgba(156, 116, 36, 0.14);
+      pointer-events: none;
+    }
+    .corridor-path-edge {
+      position: absolute; bottom: 0; left: 50%; width: 120vw; height: 46%;
+      transform: translateX(-50%);
+      clip-path: polygon(49.0% 0%, 51.0% 0%, 72.5% 100%, 72.0% 100%, 50.8% 0%, 49.2% 0%, 28.0% 100%, 27.5% 100%);
+      background: linear-gradient(180deg, rgba(156, 116, 36, 0.35) 0%, rgba(156, 116, 36, 0.18) 100%);
+      pointer-events: none;
+    }
+    #corridor-cards-layer { position: absolute; inset: 0; pointer-events: none; }
+    .corridor-card {
+      position: absolute; left: 50%; top: 52%;
+      width: min(260px, 44vw); height: min(350px, 46vh);
+      border-radius: 20px; overflow: hidden; cursor: pointer; pointer-events: auto;
+      transform-origin: center center; will-change: transform, opacity, filter;
+      background: rgba(255, 251, 242, 0.94);
+      border: 1px solid rgba(166, 116, 40, 0.42);
+      box-shadow: 0 22px 48px rgba(56, 38, 14, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+      transition: box-shadow 0.28s ease, border-color 0.28s ease;
+      display: flex; flex-direction: column;
+    }
+    .corridor-card:hover {
+      border-color: rgba(166, 116, 40, 0.85);
+      box-shadow: 0 28px 60px rgba(72, 48, 16, 0.36), 0 0 26px rgba(212, 162, 74, 0.34);
+    }
+    .corridor-card-img-wrap { position: relative; flex: 1; overflow: hidden; background: linear-gradient(145deg, #efe4ce 0%, #d8c39b 100%); }
+    .corridor-card-img-wrap img { width: 100%; height: 100%; object-fit: cover; object-position: center 22%; transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1); }
+    .corridor-card:hover .corridor-card-img-wrap img { transform: scale(1.06); }
+    .corridor-card-footer {
+      padding: 10px 12px;
+      background: linear-gradient(180deg, rgba(255, 251, 242, 0.96) 0%, rgba(247, 238, 220, 0.98) 100%);
+      border-top: 1px solid rgba(166, 116, 40, 0.22);
+    }
+    .sky-cloud {
+      position: absolute; border-radius: 999px;
+      background: rgba(255, 253, 248, 0.68); filter: blur(16px);
+      pointer-events: none; animation: driftCloud 36s linear infinite;
+    }
+    @keyframes driftCloud { 0% { transform: translateX(-25vw); } 100% { transform: translateX(125vw); } }
+
+    #saint-detail-modal {
+      position: fixed; inset: 0; z-index: 60;
+      display: flex; align-items: center; justify-content: center; padding: 14px;
+      background: rgba(45, 36, 24, 0.42); backdrop-filter: blur(10px);
+      opacity: 0; visibility: hidden; transition: opacity 0.3s ease, visibility 0.3s ease;
+    }
+    #saint-detail-modal.open { opacity: 1; visibility: visible; }
+    #saint-detail-card {
+      transform: scale(0.84) translateY(28px); opacity: 0;
+      transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.35s ease;
+    }
+    #saint-detail-modal.open #saint-detail-card { transform: scale(1) translateY(0); opacity: 1; }
+  </style>
+</head>
+<body>
+  <div class="cosmos-bg">
+    <div class="peaceful-orb peaceful-orb-1"></div>
+    <div class="peaceful-orb peaceful-orb-2"></div>
+    <div class="peaceful-orb peaceful-orb-3"></div>
+  </div>
+  <canvas id="starfield"></canvas>
+
+  <div id="globe-stage">
+    <canvas id="globe-canvas"></canvas>
+  </div>
+
+  <!-- Top Navigation Header (mobile-friendly wrapping) -->
+  <header class="fixed top-0 left-0 right-0 z-20 px-3 sm:px-7 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2 flex flex-wrap items-center justify-between gap-2 sm:gap-3 pointer-events-none">
+    <div class="flex items-center gap-2.5 sm:gap-3 pointer-events-auto shrink-0">
+      <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl glass-panel-gold flex items-center justify-center shrink-0">
+        <svg class="w-5 h-5 text-[#a67428]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+          <path d="M12 2v20M5 9h14" stroke-linecap="round"/>
+          <circle cx="12" cy="9" r="3" opacity="0.35"/>
+        </svg>
+      </div>
+      <div>
+        <h1 class="font-serif-sacred text-base sm:text-xl tracking-wider font-semibold text-[#1e293b] leading-tight">Saint Map</h1>
+        <p class="text-[11px] sm:text-xs text-[#52627a] tracking-wide hidden sm:block">Global Interactive Directory of Christian Saints</p>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-1.5 sm:gap-2.5 pointer-events-auto flex-wrap justify-end">
+      <div class="relative">
+        <input id="global-search-input" type="text" placeholder="Search saints…" autocomplete="off"
+          class="glass-panel rounded-full pl-8 pr-3 py-2 text-xs w-36 sm:w-60 lg:w-68 text-[#1e293b] placeholder-[#64748b] focus:outline-none focus:border-[#9c7424]/60 transition-colors" />
+        <svg class="w-3.5 h-3.5 text-[#64748b] absolute left-3 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5" stroke-linecap="round"/>
+        </svg>
+        <div id="global-search-results" class="hidden absolute top-full mt-2 right-0 w-[min(20rem,calc(100vw-1.5rem))] glass-panel-gold rounded-2xl overflow-hidden max-h-72 overflow-y-auto custom-scroll"></div>
+      </div>
+
+      <button id="random-saint-btn" title="Discover a random saint"
+        class="glass-panel rounded-full px-2.5 sm:px-3 py-2 text-xs flex items-center gap-1.5 text-[#334155] hover:text-[#7c5612] hover:border-[#9c7424]/50 transition-colors cursor-pointer shrink-0">
+        <svg class="w-3.5 h-3.5 text-[#9c7424]" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+          <path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span class="hidden sm:inline">Random</span>
+      </button>
+
+      <button id="saved-saints-btn" title="View saved saints"
+        class="glass-panel rounded-full px-2.5 sm:px-3 py-2 text-xs flex items-center gap-1.5 text-[#334155] hover:text-[#7c5612] hover:border-[#9c7424]/50 transition-colors cursor-pointer shrink-0">
+        <svg class="w-3.5 h-3.5 text-[#9c7424]" fill="currentColor" viewBox="0 0 24 24">
+          <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/>
+        </svg>
+        <span class="hidden sm:inline">Saved</span>
+        <span id="saved-count-badge" class="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-[#9c7424]/15 text-[#7c5612]">0</span>
+      </button>
+
+      <button id="toggle-bg-motion-btn" title="Toggle peaceful background motion" aria-pressed="true"
+        class="glass-panel rounded-full px-2.5 sm:px-3 py-2 text-xs flex items-center gap-1.5 hover:border-[#9c7424]/50 transition-colors cursor-pointer shrink-0">
+        <span id="bg-motion-indicator" class="w-2 h-2 rounded-full bg-[#9c7424] pulse-dot"></span>
+        <span class="hidden lg:inline text-[#334155]">Ambience</span>
+      </button>
+
+      <button id="toggle-rotate-btn" title="Toggle auto-rotation"
+        class="glass-panel rounded-full px-2.5 sm:px-3 py-2 text-xs flex items-center gap-1.5 hover:border-[#9c7424]/50 transition-colors cursor-pointer shrink-0">
+        <span id="rotate-indicator" class="w-2 h-2 rounded-full bg-[#9c7424] pulse-dot"></span>
+        <span class="hidden md:inline text-[#334155]">Rotate</span>
+      </button>
+
+      <button id="reset-globe-btn" title="Reset globe view"
+        class="glass-panel rounded-full px-2.5 sm:px-3 py-2 text-xs flex items-center gap-1.5 text-[#334155] hover:text-[#7c5612] hover:border-[#9c7424]/50 transition-colors cursor-pointer shrink-0">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+          <path d="M3 12a9 9 0 1 0 3-6.7L3 8" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 3v5h5" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span class="hidden sm:inline">Reset View</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Floating Featured Saint Card -->
+  <div id="featured-saint-card" class="fixed left-3 right-3 sm:right-auto sm:left-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] sm:bottom-20 z-20 glass-panel-gold rounded-2xl p-3 sm:p-3.5 sm:w-64 transition-all">
+    <div class="flex items-center justify-between mb-1">
+      <span class="text-[9px] font-semibold uppercase tracking-widest text-[#9c7424]">Featured Saint</span>
+      <button id="dismiss-featured-btn" class="text-[#64748b] hover:text-[#1e293b] text-lg leading-none px-1.5 -mr-1 cursor-pointer" title="Dismiss" aria-label="Dismiss featured saint">×</button>
+    </div>
+    <h4 id="featured-saint-name" class="font-serif-sacred text-sm font-semibold text-[#1e293b] leading-snug">St. Francis of Assisi</h4>
+    <p id="featured-saint-meta" class="text-[11px] text-[#52627a] mt-0.5">Italian • Feast: Oct 4</p>
+    <p id="featured-saint-note" class="text-[11px] text-[#475569] mt-1 line-clamp-2 hidden sm:block"></p>
+    <button id="explore-featured-btn" class="mt-2 text-[11px] font-medium text-[#7c5612] hover:text-[#4e330b] flex items-center gap-1 cursor-pointer">
+      View details &amp; portrait
+      <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+  </div>
+
+  <!-- Floating Hint (desktop only so mobile stays uncluttered) -->
+  <div id="globe-hint" class="fixed bottom-20 left-1/2 -translate-x-1/2 z-10 pointer-events-none transition-opacity duration-500 hidden sm:block">
+    <div class="glass-panel rounded-full px-4 py-1.5 text-[11px] text-[#475569] tracking-wide flex items-center gap-2 whitespace-nowrap">
+      <svg class="w-3.5 h-3.5 text-[#9c7424]" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+        <path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Z"/>
+        <path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10Z"/>
+      </svg>
+      <span>Drag to rotate • Scroll to zoom • Click glowing countries or categories below</span>
+    </div>
+  </div>
+
+  <!-- Bottom Floating Quick-Access Pill Bar -->
+  <nav id="quick-jump-bar" class="fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-3 right-3 sm:left-4 sm:right-4 z-20 flex justify-center pointer-events-none">
+    <div class="glass-panel rounded-full px-2.5 py-2 flex items-center gap-1.5 max-w-full overflow-x-auto no-scrollbar pointer-events-auto" id="jump-pills-container"></div>
+  </nav>
+
+  <!-- Hover Tooltip -->
+  <div id="globe-tooltip" class="glass-panel-gold rounded-xl px-3.5 py-2.5 min-w-[170px]">
+    <div class="flex items-center justify-between gap-3">
+      <span id="tooltip-country" class="font-serif-sacred text-sm font-semibold text-[#2d2418]">Country</span>
+      <span id="tooltip-badge" class="text-[10px] font-medium px-2 py-0.5 rounded-full bg-[#a67428]/15 text-[#7a5216] border border-[#a67428]/30">0 Saints</span>
+    </div>
+    <p id="tooltip-sub" class="text-[10px] text-[#6e604b] mt-1">Click to view saints &amp; origins</p>
+  </div>
+
+  <!-- Loading Overlay -->
+  <div id="loading-overlay" class="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#f6f1e6] transition-opacity duration-700">
+    <div class="w-14 h-14 rounded-full border-2 border-[#a67428]/20 border-t-[#a67428] animate-spin mb-5"></div>
+    <h2 class="font-serif-sacred text-lg tracking-widest text-[#8f611d]">Saint Map</h2>
+    <p class="text-xs text-[#6e604b] mt-1.5 tracking-wide">Mapping world borders &amp; complete saint index…</p>
+  </div>
+
+  <!-- Cloud Fly-Through Transition Veil -->
+  <div id="cloud-veil" aria-hidden="true">
+    <div class="cloud-puff" style="width:52vw;height:46vh;top:8%;left:2%;--tx:-18vw;--ty:-10vh;animation-delay:0s;"></div>
+    <div class="cloud-puff" style="width:56vw;height:50vh;top:16%;right:-4%;--tx:20vw;--ty:-8vh;animation-delay:0.06s;"></div>
+    <div class="cloud-puff" style="width:60vw;height:52vh;bottom:6%;left:8%;--tx:-14vw;--ty:12vh;animation-delay:0.09s;"></div>
+    <div class="cloud-puff" style="width:58vw;height:48vh;bottom:10%;right:6%;--tx:18vw;--ty:10vh;animation-delay:0.04s;"></div>
+    <div class="cloud-puff" style="width:74vw;height:66vh;top:18%;left:13%;--tx:0px;--ty:-4vh;animation-delay:0.02s;"></div>
+  </div>
+
+  <!-- Immersive 3D Land-and-Sky Corridor View -->
+  <section id="corridor-overlay" aria-label="Regional Saints Perspective Gallery">
+    <div class="corridor-sky">
+      <div class="corridor-sunbeams"></div>
+      <div class="sky-cloud" style="width:320px;height:74px;top:14%;left:-10%;animation-duration:44s;"></div>
+      <div class="sky-cloud" style="width:420px;height:90px;top:28%;left:22%;animation-duration:56s;animation-delay:-18s;"></div>
+      <div class="sky-cloud" style="width:280px;height:64px;top:40%;left:55%;animation-duration:38s;animation-delay:-9s;"></div>
+    </div>
+    <div class="corridor-hills"></div>
+    <div class="corridor-land">
+      <div class="corridor-land-grid"><div id="corridor-land-plane" class="corridor-land-plane"></div></div>
+    </div>
+    <div class="corridor-path"></div>
+    <div class="corridor-path-edge"></div>
+    <div class="corridor-horizon-glow"></div>
+
+    <div class="fixed top-0 left-0 right-0 z-10 px-3 sm:px-7 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2">
+        <button id="corridor-back-btn" class="glass-panel-gold rounded-full px-3 sm:px-3.5 py-2 text-xs font-medium text-[#7a5216] hover:text-[#4e330b] flex items-center gap-1 cursor-pointer transition-all">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span class="hidden sm:inline">Return to Globe</span><span class="sm:hidden">Globe</span>
+        </button>
+        <div class="glass-panel rounded-full px-3.5 sm:px-4 py-1.5">
+          <span id="corridor-region-title" class="font-serif-sacred text-xs sm:text-base font-semibold text-[#2d2418]">Region</span>
+        </div>
+      </div>
+      <div class="flex items-center gap-1.5 sm:gap-2">
+        <button id="open-list-drawer-btn" class="glass-panel rounded-full px-3 sm:px-3.5 py-2 text-xs font-medium text-[#3d3020] hover:border-[#a67428]/60 cursor-pointer transition-colors">List</button>
+        <span id="corridor-progress-badge" class="glass-panel-gold rounded-full px-3 py-1.5 text-[11px] font-medium text-[#7a5216]">0 / 0</span>
+      </div>
+    </div>
+
+    <div id="corridor-cards-layer"></div>
+
+    <div class="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-10 flex items-center gap-2.5">
+      <button id="corridor-prev-btn" class="glass-panel-gold rounded-full p-2.5 text-[#7a5216] hover:text-[#4e330b] cursor-pointer" title="Move back">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path d="M18 15l-6-6-6 6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <div class="glass-panel rounded-full px-3.5 sm:px-4 py-2 text-[10px] sm:text-[11px] text-[#4f4232] tracking-wide whitespace-nowrap">Swipe or scroll • Tap any card</div>
+      <button id="corridor-next-btn" class="glass-panel-gold rounded-full p-2.5 text-[#7a5216] hover:text-[#4e330b] cursor-pointer" title="Move forward">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+    </div>
+  </section>
+
+  <!-- Focused Saint Front Detail Modal -->
+  <div id="saint-detail-modal" role="dialog" aria-modal="true" aria-labelledby="modal-saint-name">
+    <div id="saint-detail-card" class="glass-panel-gold rounded-3xl overflow-hidden w-full max-w-2xl max-h-[88vh] flex flex-col sm:flex-row relative">
+      <button id="close-saint-modal-btn" aria-label="Close saint details"
+        class="absolute top-3.5 right-3.5 z-10 w-8 h-8 rounded-full bg-white/85 border border-[#a67428]/35 text-[#4e330b] flex items-center justify-center hover:bg-white cursor-pointer">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12" stroke-linecap="round"/></svg>
+      </button>
+
+      <div class="sm:w-5/12 h-52 sm:h-auto bg-[#e8dcc4] relative shrink-0 overflow-hidden">
+        <img id="modal-saint-img" src="" alt="" class="w-full h-full object-cover object-top" />
+      </div>
+
+      <div class="p-5 sm:p-7 flex flex-col justify-start sm:justify-center overflow-y-auto custom-scroll">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span id="modal-saint-tag" class="text-[10px] font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-[#a67428]/14 text-[#7a5216] border border-[#a67428]/30">Tag</span>
+            <span id="modal-saint-era" class="text-[10px] font-medium px-2.5 py-0.5 rounded-full bg-[#78603e]/10 text-[#4d3f2c]">Era</span>
+          </div>
+          <button id="modal-save-btn" class="text-[11px] font-medium px-2.5 py-1 rounded-full border border-[#a67428]/35 text-[#7a5216] hover:bg-[#a67428]/10 flex items-center gap-1 cursor-pointer transition-colors">
+            <span id="modal-save-icon">☆</span><span id="modal-save-label">Save</span>
+          </button>
+        </div>
+        <h3 id="modal-saint-name" class="font-serif-sacred text-xl sm:text-2xl font-semibold text-[#2d2418] leading-snug">Saint Name</h3>
+        <p id="modal-saint-meta" class="text-xs text-[#6e604b] mt-1.5"></p>
+        <p id="modal-saint-note" class="hidden text-xs italic text-[#8f611d] mt-2"></p>
+        <p id="modal-saint-bio" class="text-sm leading-relaxed text-[#3f3425] mt-3 sm:mt-4"></p>
+        <div id="modal-extra-notes" class="mt-3 sm:mt-4 pt-3 border-t border-[#78603e]/15 text-[11.5px] leading-relaxed text-[#5c4a33] space-y-1.5"></div>
+        <div id="modal-facts-grid" class="mt-3.5 grid grid-cols-2 gap-2 text-[11px]"></div>
+
+        <div id="modal-youtube-section" class="mt-4 pt-3 border-t border-[#78603e]/15">
+          <div class="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#b91c1c] mb-2">
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2C0 8.1 0 12 0 12s0 3.9.5 5.8a3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1c.5-1.9.5-5.8.5-5.8s0-3.9-.5-5.8zM9.6 15.6V8.4l6.3 3.6-6.3 3.6z"/></svg>
+            <span>Watch on YouTube</span>
+          </div>
+          <div id="modal-youtube-links" class="space-y-1.5"></div>
+        </div>
+
+        <div class="mt-4 pt-3 border-t border-[#78603e]/15 flex items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5">
+            <button id="modal-prev-btn" class="text-[11px] font-medium px-2.5 py-1 rounded-full border border-[#78603e]/20 text-[#4d3f2c] hover:bg-[#a67428]/10 cursor-pointer transition-colors">← Prev</button>
+            <button id="modal-next-btn" class="text-[11px] font-medium px-2.5 py-1 rounded-full border border-[#78603e]/20 text-[#4d3f2c] hover:bg-[#a67428]/10 cursor-pointer transition-colors">Next →</button>
+          </div>
+          <button id="modal-copy-btn" class="text-[11px] font-medium px-2.5 py-1 rounded-full border border-[#a67428]/30 text-[#7a5216] hover:bg-[#a67428]/10 cursor-pointer transition-colors">Copy Summary</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Regional / Category Saints Sliding Side Drawer -->
+  <aside id="saints-drawer" class="glass-panel-gold border-l border-[#a67428]/25 shadow-2xl">
+    <div class="px-5 sm:px-6 pt-[max(1.25rem,env(safe-area-inset-top))] pb-4 border-b border-[#78603e]/15 shrink-0">
+      <div class="flex items-center justify-between mb-3">
+        <button id="back-to-globe-btn" class="inline-flex items-center gap-1.5 text-xs font-medium text-[#8f611d] hover:text-[#63410e] transition-colors cursor-pointer px-2.5 py-1.5 -ml-2.5 rounded-lg hover:bg-[#a67428]/10">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Back to Globe
+        </button>
+        <span id="drawer-saint-count" class="text-[11px] font-medium px-2.5 py-1 rounded-full bg-[#a67428]/12 text-[#7a5216] border border-[#a67428]/30">0 Saints</span>
+      </div>
+      <h2 id="drawer-country-name" class="font-serif-sacred text-2xl sm:text-3xl font-semibold text-[#2d2418] tracking-wide">Region Name</h2>
+      <p id="drawer-subtitle" class="text-xs sm:text-[13px] leading-relaxed text-[#6e604b] mt-2"></p>
+      <div id="drawer-footnote" class="hidden mt-3 text-[11px] italic text-[#7a5216] bg-[#a67428]/10 border border-[#a67428]/25 rounded-lg px-3 py-2"></div>
+
+      <div id="drawer-controls" class="mt-4 space-y-2.5">
+        <div class="relative">
+          <input id="drawer-search" type="text" placeholder="Filter saints by name, era, tag, or note…"
+            class="w-full bg-white/80 border border-[#78603e]/20 rounded-xl pl-9 pr-3 py-2 text-xs text-[#2d2418] placeholder-[#8a7a62] focus:outline-none focus:border-[#a67428]/55 transition-colors" />
+          <svg class="w-3.5 h-3.5 text-[#8a7a62] absolute left-3 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div id="era-filters" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"></div>
+        <div id="tag-filters" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"></div>
+      </div>
+    </div>
+    <div id="drawer-body" class="flex-1 overflow-y-auto custom-scroll px-5 sm:px-6 py-4 space-y-2.5"></div>
+  </aside>
+
+  <script>
+    // =========================================================================
+    // 1. COMPLETE RESTORED & MERGED DATASET (45 Countries + Special Categories)
+    // =========================================================================
+    const RAW_CATEGORIES = [
+      { id: "algerian", label: "Algerian", countries: ["012"], coords: [3, 28], saints: [
+        { name: "St. Augustine", era: "Early Church", role: "Bishop of Hippo & Doctor of the Church", feast: "Aug 28", bio: "One of the most influential theologians in Western Christianity, author of Confessions and City of God." }
+      ]},
+      { id: "armenian", label: "Armenian", countries: ["051"], coords: [45, 40], saints: [
+        "St. Euthymius the Great", "St. Gregory Narekatzi", "St. Gregory the Illuminator",
+        "St. Isaac the Great", "St. Mesrop Mashtots", "St. Nerses I the Great", "St. Vardan Mamikonian"
+      ].map((n) => ({ name: n, era: "Early Church" })) },
+      { id: "australian", label: "Australian", countries: ["036"], coords: [134, -25], saints: [
+        { name: "St. Mary MacKillop", era: "Modern", role: "First Australian Saint", feast: "Aug 8" }
+      ]},
+      { id: "austrian", label: "Austrian", countries: ["040"], coords: [14, 47.5], saints: [
+        { name: "St. John of Capistrano", era: "Medieval", feast: "Oct 23" }
+      ]},
+      { id: "belgian", label: "Belgian", countries: ["056"], coords: [4.5, 50.8], saints: [
+        { name: "St. Damien of Molokai", era: "Modern", role: "Missionary Priest", feast: "May 10" }
+      ]},
+      { id: "brazilian", label: "Brazilian", countries: ["076"], coords: [-51.9, -14.2], saints: [
+        { name: "St. Dulce of the Poor", era: "Modern", role: "First Brazilian-Born Female Saint", feast: "Aug 13" }
+      ]},
+      { id: "bulgarian", label: "Bulgarian", countries: ["100"], coords: [25.5, 42.7], saints: [
+        "St. Boris I", "St. Cyprian", "St. Euthymius of Tŭrnovo", "St. Peter I"
+      ].map((n) => ({ name: n, era: "Medieval" })) },
+      { id: "canadian", label: "Canadian", countries: ["124"], coords: [-106, 56], saints: [
+        { name: "St. Isaac Jogues", era: "Early Modern", role: "North American Martyr", feast: "Oct 19" },
+        { name: "St. Jean de Brébeuf", era: "Early Modern", role: "North American Martyr", feast: "Oct 19" }
+      ]},
+      { id: "czech", label: "Czechia", countries: ["203"], coords: [15.5, 49.8], saints: [
+        { name: "St. Adalbert", era: "Medieval" }, { name: "St. John Neumann", era: "Modern", feast: "Jan 5" },
+        { name: "St. John of Nepomuk", era: "Medieval", feast: "May 16" }, { name: "St. Ludmila", era: "Medieval" },
+        { name: "St. Wenceslas I", era: "Medieval", feast: "Sep 28" }
+      ]},
+      { id: "danish", label: "Danish", countries: ["208"], coords: [9.5, 56], saints: [
+        { name: "St. Canute IV", era: "Medieval", feast: "Jan 19" }
+      ]},
+      { id: "egyptian", label: "Egyptian", countries: ["818"], coords: [30.8, 26.8], saints: [
+        { name: "St. Anastasius Sinaita", era: "Early Church", note: "birthplace unconfirmed" },
+        { name: "St. Anthony of Egypt", era: "Early Church", role: "Father of All Monks", feast: "Jan 17" },
+        { name: "St. Athanasius", era: "Early Church", role: "Doctor of the Church", feast: "May 2" },
+        { name: "St. Catherine of Alexandria", era: "Early Church", feast: "Nov 25" },
+        "St. Clement of Alexandria", "St. Cyril of Alexandria", "St. Dionysius of Alexandria", "St. Dioscorus",
+        "St. Macarius the Egyptian", "St. Pachomius", "St. Paul of Thebes", "St. Sarapion",
+        "St. Shenute", "St. Theophilus of Alexandria"
+      ].map((x) => typeof x === "string" ? { name: x, era: "Early Church" } : x) },
+      { id: "salvadoran", label: "El Salvador", countries: ["222"], coords: [-88.9, 13.8], saints: [
+        { name: "St. Óscar Romero", era: "Modern", role: "Archbishop & Martyr", feast: "Mar 24" }
+      ]},
+      { id: "french", label: "French", countries: ["250"], coords: [2.2, 46.2], saints: [
+        { name: "St. Joan of Arc", era: "Medieval", role: "Heroine & Martyr", feast: "May 30", bio: "Led French forces at Orléans during the Hundred Years' War and was canonized in 1920." },
+        { name: "St. Thérèse of Lisieux", era: "Modern", role: "Carmelite Nun & Doctor of the Church", feast: "Oct 1", bio: "Known worldwide for her 'Little Way' of trust and spiritual simplicity." },
+        { name: "St. Bernadette of Lourdes", era: "Modern", feast: "Apr 16" },
+        { name: "St. Bernard de Clairvaux", era: "Medieval", feast: "Aug 20" },
+        { name: "St. Francis of Sales", era: "Early Modern", feast: "Jan 24" },
+        { name: "St. Geneviève", era: "Early Church", feast: "Jan 3" },
+        { name: "St. Louis IX", era: "Medieval", feast: "Aug 25" },
+        { name: "St. Louise de Marillac", era: "Early Modern", feast: "Mar 15" },
+        { name: "St. Martin of Tours", era: "Early Church", feast: "Nov 11" },
+        { name: "St. Jean-Baptiste-Marie Vianney", era: "Modern", role: "Curé d'Ars", feast: "Aug 4" },
+        "St. Adelaide", "St. Agobard", "St. Ambrose", "St. Ansgar", "St. Bénézet", "St. Caesarius of Arles",
+        "St. Charles de Foucauld", "St. Claude La Colombière", "St. Clotilda", "St. Colette", "St. Cunibert",
+        "St. Dagobert I", "St. Denis", "St. Faustus of Riez", "St. Felix of Valois", "St. Fulbert of Chartres",
+        "St. Germanus of Auxerre", "St. Germanus of Paris", "St. Gregory of Tours", "St. Hilary of Arles",
+        "St. Hilary of Poitiers", "St. Hugh of Cluny", "St. Hugh of Lincoln", "St. Isaac Jogues",
+        "St. Ivo of Chartres", "St. Jane Frances de Chantal", "St. Jean de Brébeuf", "St. Jean-Baptiste de La Salle",
+        "St. John Eudes", "St. John of Matha", "St. Louis-Marie Grignion de Montfort", "St. Madeleine-Sophie Barat",
+        "St. Mary of the Incarnation", "St. Mother Théodore Guérin", "St. Odo of Cluny", "St. Paschasius Radbertus",
+        "St. Paulinus of Nola", "St. Peter Nolasco", "St. Peter the Venerable", "St. Radegunda",
+        "St. Remigius of Reims", "St. Rose Philippine Duchesne", "St. Vincent Ferrer", "St. Vincent of Lérins"
+      ].map((x) => typeof x === "string" ? { name: x, era: "Historical" } : x) },
+      { id: "german", label: "German", countries: ["276"], coords: [10.4, 51.1], saints: [
+        { name: "St. Albertus Magnus", era: "Medieval", role: "Doctor of the Church", feast: "Nov 15" },
+        { name: "St. Hildegard", era: "Medieval", role: "Mystic, Composer & Doctor", feast: "Sep 17" },
+        { name: "St. Edith Stein", era: "Modern", role: "Philosopher & Martyr", feast: "Aug 9" },
+        { name: "St. Bruno of Querfurt", era: "Medieval", note: "Saxon" },
+        "St. Anno", "St. Ansgar", "St. Benno", "St. Bruno the Carthusian", "St. Bruno the Great",
+        "St. Clement Mary Hofbauer", "St. Gotthard", "St. Heinrich Suso", "St. Henry II",
+        "St. Norbert of Xanten", "St. Ulrich"
+      ].map((x) => typeof x === "string" ? { name: x, era: "Medieval" } : x) },
+      { id: "greek", label: "Greek", countries: ["300"], coords: [21.8, 39], saints: [
+        { name: "St. Polycarp", era: "Early Church", role: "Apostolic Father & Martyr", feast: "Feb 23" },
+        { name: "St. Diadochus of Photice", era: "Early Church", note: "birthplace unconfirmed" },
+        { name: "St. Dionysius", era: "Early Church", note: "birthplace unconfirmed" },
+        "St. Anterus", "St. Clement of Alexandria", "St. Cyril and Methodius", "St. Eleutherius",
+        "St. Eusebius", "St. Eustathius of Thessalonica", "St. Gregory Palamas", "St. Hegesippus",
+        "St. Hyginus", "St. Markos Eugenikos", "St. Maximus the Greek", "St. Nicodemus the Hagiorite",
+        "St. Nilus of Ancyra", "St. Philotheus Kokkinos", "St. Sixtus II", "St. Telesphorus",
+        "St. Theophylactus of Ochrida", "St. Zosimus"
+      ].map((x) => typeof x === "string" ? { name: x, era: "Early Church" } : x) },
+      { id: "hungarian", label: "Hungarian", countries: ["348"], coords: [19.5, 47.1], saints: [
+        { name: "St. Elizabeth of Hungary", era: "Medieval", feast: "Nov 17" },
+        { name: "St. Gerard", era: "Medieval" },
+        { name: "St. Ladislas I", era: "Medieval" },
+        { name: "St. Stephen I", era: "Medieval", role: "King of Hungary", feast: "Aug 16" }
+      ]},
+      { id: "indian", label: "Indian", countries: ["356"], coords: [78.9, 20.6], saints: [
+        { name: "St. Alphonsa of the Immaculate Conception", era: "Modern", role: "First Indian Woman Saint", feast: "Jul 28", bio: "Clarissa nun from Bharananganam, Kerala, canonized in 2008 by Pope Benedict XVI." },
+        { name: "St. Kuriakose Elias Chavara", era: "Modern", role: "Co-founder of CMI & Social Reformer", feast: "Jan 3", bio: "Pioneered education and printing in Kerala through the 'school with every church' movement." },
+        { name: "St. Devasahayam Pillai", era: "Early Modern", role: "Lay Martyr", feast: "Jan 14" },
+        { name: "St. Euphrasia Eluvathingal", era: "Modern", role: "Carmelite Nun (Evuprasiamma)", feast: "Aug 29" },
+        { name: "St. Mariam Thresia", era: "Modern", role: "Founder, Congregation of the Holy Family", feast: "Jun 8" },
+        { name: "St. Mother Teresa", era: "Modern", role: "Founder, Missionaries of Charity", feast: "Sep 5", note: "born in Macedonia, Ottoman Empire [now North Macedonia]", bio: "Awarded the Nobel Peace Prize in 1979 for serving the poorest of the poor in Calcutta." }
+      ]},
+      { id: "irish", label: "Irish", countries: ["372"], coords: [-8.2, 53.4], saints: [
+        { name: "St. Patrick", era: "Early Church", role: "Apostle of Ireland", feast: "Mar 17" },
+        { name: "St. Brigid of Ireland", era: "Early Church", feast: "Feb 1" },
+        { name: "St. Columba", era: "Early Church", feast: "Jun 9" },
+        "St. Adamnan", "St. Aidan", "St. Brendan", "St. Ciaran of Clonmacnoise", "St. Colman of Lindisfarne",
+        "St. Columban", "St. Fridolin of Säckingen", "St. Fursey", "St. Gall", "St. Kenneth",
+        "St. Kevin", "St. Kilian", "St. Malachy", "St. Oengus", "St. Oliver Plunket"
+      ].map((x) => typeof x === "string" ? { name: x, era: "Early Church" } : x) },
+      { id: "italian", label: "Italian", countries: ["380"], coords: [12.5, 42.5], saints: [
+        { name: "St. Francis of Assisi", era: "Medieval", role: "Founder of the Franciscan Order", feast: "Oct 4", bio: "Renounced wealth to live in poverty, humility, and love of all creation." },
+        { name: "St. Thomas Aquinas", era: "Medieval", role: "Dominican Friar & Doctor of the Church", feast: "Jan 28", bio: "Author of the Summa Theologiae, shaping Western theology and philosophy." },
+        { name: "St. Catherine of Siena", era: "Medieval", role: "Mystic & Doctor of the Church", feast: "Apr 29" },
+        { name: "St. Benedict of Nursia", era: "Early Church", role: "Father of Western Monasticism", feast: "Jul 11" },
+        { name: "St. Clare of Assisi", era: "Medieval", role: "Founder of the Poor Clares", feast: "Aug 11" },
+        { name: "St. Padre Pio", era: "Modern", role: "Capuchin Friar", feast: "Sep 23" },
+        { name: "St. Carlo Acutis", era: "Modern", feast: "Oct 12" },
+        { name: "St. John Bosco", era: "Modern", feast: "Jan 31" },
+        { name: "St. John XXIII", era: "Modern", role: "Pope", feast: "Oct 11" },
+        { name: "St. Pier Giorgio Frassati", era: "Modern", feast: "Jul 4" },
+        { name: "St. Juvenal", era: "Early Church", note: "birthplace unconfirmed" },
+        { name: "St. Zephyrinus", era: "Early Church", note: "birthplace unconfirmed" },
+        "St. Adrian III", "St. Agapetus I", "St. Agatha", "St. Agatho", "St. Agnes", "St. Alexander I",
+        "St. Alfonso Maria de’ Liguori", "St. Aloysius Gonzaga", "St. Anacletus", "St. Anastasius I",
+        "St. Angela Merici", "St. Antoninus", "St. Antonio Maria Zaccaria", "St. Arsenius the Great",
+        "St. Benedict II", "St. Bernard of Menthon", "St. Bernardine of Siena", "St. Bonaventure",
+        "St. Boniface I", "St. Boniface IV", "St. Cajetan of Thiene", "St. Calixtus I", "St. Camillus of Lellis",
+        "St. Catherine", "St. Catherine of Bologna", "St. Catherine of Genoa", "St. Cecilia",
+        "St. Celestine I", "St. Celestine V", "St. Charles Borromeo", "St. Christopher", "St. Clement I",
+        "St. Constantine I", "St. Cornelius", "St. Crispin", "St. Crispinian", "St. Cyril of Jerusalem",
+        "St. Damasus I", "St. Deusdedit", "St. Erasmus", "St. Eugenius I", "St. Eusebius of Vercelli",
+        "St. Eustace", "St. Eutychian", "St. Fabian", "St. Felix I", "St. Felix III", "St. Felix IV",
+        "St. Frances Xavier Cabrini", "St. Frances of Rome", "St. Francis of Paola", "St. Gaius",
+        "St. Gelasius I", "St. George", "St. Gerard", "St. Giuseppe Cottolengo", "St. Gregory I",
+        "St. Gregory II", "St. Gregory VII", "St. Helena", "St. Hesychius of Jerusalem", "St. Hilary",
+        "St. Hippolytus of Rome", "St. Hormisdas", "St. Innocent I", "St. Jacobus de Voragine",
+        "St. Januarius", "St. Jerome", "St. John Cassian", "St. John I", "St. John Leonardi",
+        "St. Julius I", "St. Justus", "St. Lawrence", "St. Lawrence of Brindisi", "St. Leo I", "St. Leo II",
+        "St. Leo III", "St. Leo IV", "St. Liberius", "St. Linus", "St. Lucius I", "St. Lucy",
+        "St. Marcellinus", "St. Marcellus I", "St. Maria Goretti", "St. Mark", "St. Martin I",
+        "St. Methodius I", "St. Miltiades", "St. Nicholas I", "St. Nilus of Rossano", "St. Paschal I",
+        "St. Paul I", "St. Paul of the Cross", "St. Perpetua", "St. Peter Chrysologus", "St. Peter Damian",
+        "St. Peter Martyr", "St. Philip Neri", "St. Pius V", "St. Pius X", "St. Pontian", "St. Quadratus",
+        "St. Robert Bellarmine", "St. Romuald of Ravenna", "St. Sebastian", "St. Sergius I",
+        "St. Sergius and Bacchus", "St. Silverius", "St. Simplicius", "St. Siricius", "St. Sixtus I",
+        "St. Sixtus II", "St. Sixtus III", "St. Soter", "St. Stephen I", "St. Sylvester I",
+        "St. Symmachus", "St. Urban I", "St. Valentine", "St. Victor I", "St. Vitalian", "St. Zacharias"
+      ].map((x) => typeof x === "string" ? { name: x, era: "Historical" } : x) },
+      { id: "japanese", label: "Japanese", countries: ["392"], coords: [138.3, 36.2], saints: [
+        { name: "St. Paul Miki", era: "Early Modern", role: "Jesuit Martyr of Nagasaki", feast: "Feb 6" }
+      ]},
+      { id: "lebanese", label: "Lebanese", countries: ["422"], coords: [35.9, 33.9], saints: [
+        { name: "St. Charbel Makhlouf", era: "Modern", role: "Maronite Monk & Priest", feast: "Jul 24" }
+      ]},
+      { id: "mexican", label: "Mexican", countries: ["484"], coords: [-102.5, 23.6], saints: [
+        { name: "St. Juan Diego", era: "Early Modern", feast: "Dec 9" }
+      ]},
+      { id: "dutch", label: "Netherlands", countries: ["528"], coords: [5.3, 52.1], saints: [
+        { name: "St. Peter Canisius", era: "Early Modern", role: "Doctor of the Church", feast: "Dec 21" }
+      ]},
+      { id: "norwegian", label: "Norwegian", countries: ["578"], coords: [8.5, 60.5], saints: [
+        { name: "St. Olaf II Haraldsson", era: "Medieval", feast: "Jul 29" }
+      ]},
+      { id: "palestinian", label: "Palestinian", countries: ["275", "376"], coords: [35.2, 31.9], saints: [
+        "St. Epiphanius of Constantia", "St. Hilarion", "St. Justin Martyr", "St. Sabas", "St. Theodosius of Palestine"
+      ].map((n) => ({ name: n, era: "Early Church" })) },
+      { id: "peruvian", label: "Peruvian", countries: ["604"], coords: [-75, -9.2], saints: [
+        { name: "St. Martín de Porres", era: "Early Modern", feast: "Nov 3" },
+        { name: "St. Rose of Lima", era: "Early Modern", feast: "Aug 23" }
+      ]},
+      { id: "filipino", label: "Filipino", countries: ["608"], coords: [121.8, 12.9], saints: [
+        { name: "St. Lorenzo Ruiz", era: "Early Modern", role: "First Filipino Saint & Martyr", feast: "Sep 28" },
+        { name: "St. Pedro Calungsod", era: "Early Modern", role: "Catechist & Martyr", feast: "Apr 2" }
+      ]},
+      { id: "polish", label: "Polish", countries: ["616"], coords: [19.1, 51.9], saints: [
+        { name: "St. John Paul II", era: "Modern", role: "Pope (1978–2005)", feast: "Oct 22" },
+        { name: "St. Maksymilian Maria Kolbe", era: "Modern", role: "Martyr of Auschwitz", feast: "Aug 14" },
+        { name: "St. Faustina Kowalska", era: "Modern", role: "Apostle of Divine Mercy", feast: "Oct 5" },
+        { name: "St. Jadwiga", era: "Medieval" },
+        { name: "St. Stanislaus Kostka", era: "Early Modern" },
+        { name: "St. Stanislaus of Kraków", era: "Medieval", feast: "Apr 11" }
+      ]},
+      { id: "portuguese", label: "Portuguese", countries: ["620"], coords: [-8.2, 39.4], saints: [
+        { name: "St. Anthony of Padua", era: "Medieval", role: "Doctor of the Church", feast: "Jun 13" },
+        { name: "St. Elizabeth of Portugal", era: "Medieval", feast: "Jul 4" },
+        { name: "St. Francisco Marto", era: "Modern", feast: "Feb 20" },
+        { name: "St. Jacinta Marto", era: "Modern", feast: "Feb 20" },
+        { name: "St. Nuno Álvares Pereira", era: "Medieval" }
+      ]},
+      { id: "russian", label: "Russian", countries: ["643"], coords: [90, 61], saints: [
+        "St. Alexander Nevsky", "St. Alexis", "St. Innocent Veniaminov", "St. Joseph of Volokolamsk",
+        "St. Nikolay Kasatkin", "St. Nil Sorsky", "St. Olga", "St. Seraphim of Sarov",
+        "St. Sergius of Radonezh", "St. Stephen of Perm", "St. Tikhon"
+      ].map((n) => ({ name: n, era: "Historical" })) },
+      { id: "serbian", label: "Serbian", countries: ["688"], coords: [21, 44], saints: [
+        { name: "St. Sava", era: "Medieval", role: "First Archbishop of Serbia", feast: "Jan 27" }
+      ]},
+      { id: "korean", label: "South Korea", countries: ["410"], coords: [127.8, 36.5], saints: [
+        { name: "St. Chŏng Yak-jong", era: "Modern" },
+        { name: "St. Kim Dae-gŏn", era: "Modern", role: "First Korean Priest", feast: "Sep 20" }
+      ]},
+      { id: "spanish", label: "Spanish", countries: ["724"], coords: [-3.7, 40.5], saints: [
+        { name: "St. Teresa of Ávila", era: "Early Modern", role: "Mystic & Doctor of the Church", feast: "Oct 15" },
+        { name: "St. John of the Cross", era: "Early Modern", role: "Mystic & Doctor of the Church", feast: "Dec 14" },
+        { name: "St. Ignatius of Loyola", era: "Early Modern", role: "Founder of the Jesuits", feast: "Jul 31" },
+        { name: "St. Francis Xavier", era: "Early Modern", role: "Missionary to Asia", feast: "Dec 3" },
+        { name: "St. Dominic", era: "Medieval", role: "Founder of the Dominicans", feast: "Aug 8" },
+        "St. Agobard", "St. Francis Borgia", "St. Hermenegild", "St. Isidore of Sevilla",
+        "St. John of Avila", "St. Josemaría Escrivá de Balaguer", "St. Joseph Calasanz",
+        "St. Junípero Serra", "St. Peter Claver", "St. Peter of Alcántara", "St. Raymond of Peñafort"
+      ].map((x) => typeof x === "string" ? { name: x, era: "Historical" } : x) },
+      { id: "sudanese", label: "Sudan", countries: ["729"], coords: [30.2, 12.9], saints: [
+        { name: "St. Josephine Bakhita", era: "Modern", feast: "Feb 8" }
+      ]},
+      { id: "swedish", label: "Swedish", countries: ["752"], coords: [18.6, 60.1], saints: [
+        { name: "St. Bridget of Sweden", era: "Medieval", feast: "Jul 23" },
+        { name: "St. Catherine of Sweden", era: "Medieval" }
+      ]},
+      { id: "swiss", label: "Swiss", countries: ["756"], coords: [8.2, 46.8], saints: [
+        { name: "St. Maurice", era: "Early Church", feast: "Sep 22" },
+        { name: "St. Nicholas of Flüe", era: "Medieval", feast: "Mar 21" }
+      ]},
+      { id: "syrian", label: "Syrian", countries: ["760"], coords: [39, 34.8], saints: [
+        { name: "St. John Chrysostom", era: "Early Church", role: "Doctor of the Church", feast: "Sep 13" },
+        { name: "St. John of Damascus", era: "Early Church", role: "Doctor of the Church", feast: "Dec 4" },
+        { name: "St. John Climacus", era: "Early Church", note: "birthplace unconfirmed" },
+        "St. Andrew of Crete", "St. Ephraem Syrus", "St. Eusebius of Samosata", "St. Evaristus",
+        "St. Gregory III", "St. John Moschus", "St. Lucian of Antioch", "St. Margaret of Antioch",
+        "St. Pelagia of Antioch", "St. Simeon Stylites", "St. Theophilus of Antioch"
+      ].map((x) => typeof x === "string" ? { name: x, era: "Early Church" } : x) },
+      { id: "tunisian", label: "Tunisian", countries: ["788"], coords: [9.5, 34], saints: [
+        { name: "St. Caesarius of Terracina", era: "Early Church" },
+        { name: "St. Cyprian", era: "Early Church", feast: "Sep 16" },
+        { name: "St. Fulgentius of Ruspe", era: "Early Church" }
+      ]},
+      { id: "turkish", label: "Turkish", countries: ["792"], coords: [35.2, 39], saints: [
+        { name: "St. Nicholas", era: "Early Church", role: "Bishop of Myra", feast: "Dec 6" },
+        { name: "St. Basil the Great", era: "Early Church", role: "Doctor of the Church", feast: "Jan 2" },
+        { name: "St. Gregory of Nazianzus", era: "Early Church", role: "Doctor of the Church", feast: "Jan 2" },
+        { name: "St. Gregory of Nyssa", era: "Early Church" },
+        { name: "St. Irenaeus", era: "Early Church", note: "birthplace unconfirmed" },
+        "St. Athanasius I", "St. Athanasius the Athonite", "St. Blaise", "St. Cosmas", "St. Damian",
+        "St. Eustathius of Antioch", "St. Eustathius of Thessalonica", "St. Flavian",
+        "St. Gennadius I of Constantinople", "St. Germanus I", "St. Gregory Palamas",
+        "St. Gregory Thaumaturgus", "St. John III Ducas Vatatzes", "St. John the Faster",
+        "St. Maximus the Confessor", "St. Meletius of Antioch", "St. Methodius I", "St. Nicephorus I",
+        "St. Nicholas I", "St. Photius", "St. Severus of Antioch", "St. Symeon the New Theologian",
+        "St. Theodore Studites", "St. Theophanes the Confessor"
+      ].map((x) => typeof x === "string" ? { name: x, era: "Early Church" } : x) },
+      { id: "ugandan", label: "Ugandan", countries: ["800"], coords: [32.3, 1.4], saints: [
+        { name: "St. Charles Lwanga", era: "Modern", role: "Martyr of Uganda", feast: "Jun 3" },
+        { name: "St. Kizito", era: "Modern", feast: "Jun 3" },
+        { name: "St. Pontian Ngondwe", era: "Modern", feast: "Jun 3" }
+      ]},
+      { id: "ukrainian", label: "Ukrainian", countries: ["804"], coords: [31.2, 48.4], saints: [
+        { name: "St. Anthony of Kiev", era: "Medieval" },
+        { name: "St. Vladimir I", era: "Medieval", feast: "Jul 15" }
+      ]},
+      { id: "english", label: "United Kingdom", countries: ["826"], coords: [-2, 53.5], saints: [
+        { name: "St. Thomas More", era: "Early Modern", role: "Statesman & Martyr", feast: "Jun 22" },
+        { name: "St. Thomas Becket", era: "Medieval", role: "Archbishop of Canterbury", feast: "Dec 29" },
+        { name: "St. Bede the Venerable", era: "Early Church", role: "Doctor of the Church", feast: "May 25" },
+        { name: "St. Anselm of Canterbury", era: "Medieval", role: "Doctor of the Church", feast: "Apr 21" },
+        { name: "St. John Henry Newman", era: "Modern", feast: "Oct 9" },
+        "St. Aelfheah", "St. Aelred of Rievaulx", "St. Aidan", "St. Alban", "St. Augustine of Canterbury",
+        "St. Benedict Biscop", "St. Boniface", "St. Chad", "St. Cuthbert", "St. Cuthbert Mayne", "St. David",
+        "St. Dunstan of Canterbury", "St. Edmund Campion", "St. Edmund of Abington", "St. Edward the Confessor",
+        "St. Gilbert of Sempringham", "St. Hilda of Whitby", "St. Hugh of Lincoln", "St. John of Beverley",
+        "St. Justus", "St. Kentigern", "St. Laurentius of Canterbury", "St. Margaret Clitherow",
+        "St. Margaret of Scotland", "St. Mellitus of Canterbury", "St. Ninian", "St. Osmund of Salisbury",
+        "St. Oswald of Northumbria", "St. Oswald of York", "St. Patrick", "St. Paulinus",
+        "St. Richard of Chichester", "St. Stephen Harding", "St. Swithin", "St. Theodore of Canterbury",
+        "St. Thomas de Cantelupe", "St. Wilfrid", "St. Willibrord", "St. Wulfstan"
+      ].map((x) => typeof x === "string" ? { name: x, era: "Historical" } : x) },
+      { id: "american", label: "United States", countries: ["840"], coords: [-98, 39], saints: [
+        { name: "St. Damien of Molokai", era: "Modern", feast: "May 10" },
+        { name: "St. Elizabeth Ann Seton", era: "Modern", role: "First Native-Born US Saint", feast: "Jan 4" },
+        { name: "St. Frances Xavier Cabrini", era: "Modern", role: "Patroness of Immigrants", feast: "Nov 13" },
+        { name: "St. John Neumann", era: "Modern", feast: "Jan 5" },
+        { name: "St. Kateri Tekakwitha", era: "Early Modern", role: "Lily of the Mohawks", feast: "Jul 14" },
+        { name: "St. Katharine Drexel", era: "Modern", feast: "Mar 3" },
+        { name: "St. Mother Théodore Guérin", era: "Modern", feast: "Oct 3" },
+        { name: "St. Rose Philippine Duchesne", era: "Modern", feast: "Nov 18" }
+      ]},
+      { id: "venezuelan", label: "Venezuelan", countries: ["862"], coords: [-66.6, 6.4], saints: [
+        { name: "St. José Gregorio Hernández", era: "Modern" },
+        { name: "St. María Carmen Rendiles", era: "Modern" }
+      ]},
+      { id: "vietnamese", label: "Vietnamese", countries: ["704"], coords: [108.3, 14.1], saints: [
+        { name: "St. Andrew Dũng-Lạc", era: "Modern", role: "Priest & Martyr of Vietnam", feast: "Nov 24" }
+      ]},
+      { id: "archangels", label: "Archangels*", countries: [], coords: [35.2, 31.8], isHistorical: false,
+        footnote: "*Venerated as saints by some Christian traditions.",
+        subtitle: "Heavenly messengers honored in Catholic, Orthodox, and Anglican traditions.",
+        saints: [
+          { name: "St. Gabriel", era: "Biblical", feast: "Sep 29" },
+          { name: "St. Michael", era: "Biblical", feast: "Sep 29" },
+          { name: "St. Raphael", era: "Biblical", feast: "Sep 29" }
+        ]
+      },
+      { id: "biblical", label: "Biblical Saints", countries: [], coords: [35.2, 31.8], isHistorical: false,
+        subtitle: "Apostles, evangelists, and foundational figures of the New Testament.",
+        saints: [
+          { name: "St. Thomas", era: "Biblical", role: "Apostle of India", feast: "Jul 3", bio: "Traditionally brought Christianity to Kerala in 52 AD." },
+          { name: "St. Peter", era: "Biblical", role: "Prince of the Apostles", feast: "Jun 29" },
+          { name: "St. Paul", era: "Biblical", role: "Apostle to the Gentiles", feast: "Jun 29" },
+          { name: "St. Mary", era: "Biblical", role: "Mother of Jesus", feast: "Jan 1" },
+          { name: "St. Joseph", era: "Biblical", role: "Husband of Mary", feast: "Mar 19" },
+          { name: "St. John the Baptist", era: "Biblical", feast: "Jun 24" },
+          { name: "St. Mary Magdalene", era: "Biblical", feast: "Jul 22" },
+          "St. Andrew", "St. Anne", "St. Barnabas", "St. Bartholomew",
+          "St. James the Greater, son of Zebedee", "St. James the Younger, son of Alphaeus",
+          "St. James, the Lord’s brother", "St. Joachim", "St. John the Apostle", "St. Joseph of Arimathea",
+          "St. Jude", "St. Luke", "St. Mark", "St. Matthew", "St. Matthias",
+          "St. Philip the Apostle", "St. Philip the Evangelist", "St. Pontius Pilate",
+          "St. Silas", "St. Simon the Apostle", "St. Stephen", "St. Timothy", "St. Titus", "St. Veronica"
+        ].map((x) => typeof x === "string" ? { name: x, era: "Biblical" } : x)
+      },
+      { id: "other", label: "Other", countries: [], coords: [15, 35], isHistorical: false,
+        subtitle: "Widely venerated saints without a single modern nationality.",
+        saints: [
+          { name: "St. Barbara", era: "Early Church", feast: "Dec 4" },
+          { name: "St. Ursula", era: "Early Church", feast: "Oct 21" }
+        ]
+      }
+    ];
+
+    const COUNTRY_META = {
+      "012": { name: "Algeria", coords: [3, 28] },
+      "036": { name: "Australia", coords: [134, -25] },
+      "040": { name: "Austria", coords: [14, 47.5] },
+      "051": { name: "Armenia", coords: [45, 40] },
+      "056": { name: "Belgium", coords: [4.5, 50.8] },
+      "076": { name: "Brazil", coords: [-51.9, -14.2] },
+      "100": { name: "Bulgaria", coords: [25.5, 42.7] },
+      "124": { name: "Canada", coords: [-106, 56] },
+      "203": { name: "Czech Republic", coords: [15.5, 49.8] },
+      "208": { name: "Denmark", coords: [9.5, 56] },
+      "222": { name: "El Salvador", coords: [-88.9, 13.8] },
+      "250": { name: "France", coords: [2.2, 46.2] },
+      "275": { name: "Palestine", coords: [35.2, 31.9] },
+      "276": { name: "Germany", coords: [10.4, 51.1] },
+      "300": { name: "Greece", coords: [21.8, 39] },
+      "348": { name: "Hungary", coords: [19.5, 47.1] },
+      "356": { name: "India", coords: [78.9, 20.6] },
+      "372": { name: "Ireland", coords: [-8.2, 53.4] },
+      "376": { name: "Israel / Palestine", coords: [35.2, 31.5] },
+      "380": { name: "Italy", coords: [12.5, 42.5] },
+      "392": { name: "Japan", coords: [138.3, 36.2] },
+      "410": { name: "South Korea", coords: [127.8, 36.5] },
+      "422": { name: "Lebanon", coords: [35.9, 33.9] },
+      "484": { name: "Mexico", coords: [-102.5, 23.6] },
+      "528": { name: "Netherlands", coords: [5.3, 52.1] },
+      "578": { name: "Norway", coords: [8.5, 60.5] },
+      "604": { name: "Peru", coords: [-75, -9.2] },
+      "608": { name: "Philippines", coords: [121.8, 12.9] },
+      "616": { name: "Poland", coords: [19.1, 51.9] },
+      "620": { name: "Portugal", coords: [-8.2, 39.4] },
+      "643": { name: "Russia", coords: [90, 61] },
+      "688": { name: "Serbia", coords: [21, 44] },
+      "704": { name: "Vietnam", coords: [108.3, 14.1] },
+      "724": { name: "Spain", coords: [-3.7, 40.5] },
+      "729": { name: "Sudan", coords: [30.2, 12.9] },
+      "752": { name: "Sweden", coords: [18.6, 60.1] },
+      "756": { name: "Switzerland", coords: [8.2, 46.8] },
+      "760": { name: "Syria", coords: [39, 34.8] },
+      "788": { name: "Tunisia", coords: [9.5, 34] },
+      "792": { name: "Turkey", coords: [35.2, 39] },
+      "800": { name: "Uganda", coords: [32.3, 1.4] },
+      "804": { name: "Ukraine", coords: [31.2, 48.4] },
+      "818": { name: "Egypt", coords: [30.8, 26.8] },
+      "826": { name: "United Kingdom", coords: [-2, 53.5] },
+      "840": { name: "United States", coords: [-98, 39] },
+      "862": { name: "Venezuela", coords: [-66.6, 6.4] }
+    };
+
+    const CATEGORY_MAP = {};
+    const COUNTRY_DATA = {};
+    const GLOBAL_SEARCH_INDEX = [];
+    const QUICK_PILL_IDS = ["biblical", "archangels", "other", "indian", "italian", "french", "english", "spanish"];
+
+    const EXTRA_SAINT_NOTES = {
+      "St. Francis of Assisi": "Patron of animals, ecology, and Italy. Composed the Canticle of the Sun and founded the Franciscan Order in 1209.",
+      "St. Alphonsa of the Immaculate Conception": "Canonized in 2008 by Pope Benedict XVI. Her tomb in Bharananganam, Kerala is one of India's most visited pilgrimage sites.",
+      "St. Kuriakose Elias Chavara": "Pioneered the 'a school along with every church' movement (Pallikkoodam) and founded the first Catholic Sanskrit school in Kerala.",
+      "St. Thomas": "Known as 'Doubting Thomas' in the Gospel of John; revered by Saint Thomas Christians (Nasranis) in Kerala since 52 AD.",
+      "St. Mother Teresa": "Received the Nobel Peace Prize in 1979. Founded the Missionaries of Charity in Kolkata in 1950.",
+      "St. Joan of Arc": "Canonized in 1920 and declared a secondary patroness of France. Known as the Maid of Orléans.",
+      "St. Thérèse of Lisieux": "Declared a Doctor of the Church in 1997—one of the youngest saints ever honored with the title.",
+      "St. Thomas Aquinas": "Author of the Summa Theologiae, synthesizing Aristotelian philosophy with Christian theology.",
+      "St. Patrick": "Used the three-leafed shamrock in tradition to explain the Holy Trinity to the people of Ireland.",
+      "St. Nicholas": "4th-century Bishop of Myra whose secret gift-giving to the poor inspired the modern tradition of Santa Claus.",
+      "St. Augustine": "His autobiography Confessions and treatise City of God remain foundational works of Western literature and theology.",
+      "St. John Paul II": "Served as Pope from 1978 to 2005 and canonized more saints than all previous popes of the prior 400 years combined."
+    };
+
+    function getExtraNoteForSaint(saint) {
+      if (EXTRA_SAINT_NOTES[saint.name]) return EXTRA_SAINT_NOTES[saint.name];
+      const eraDesc = saint.era === "Biblical"
+        ? "Lived during the apostolic age and the earliest formation of the Christian community."
+        : saint.era === "Early Church"
+        ? "Witnessed the early centuries of Christian expansion, monasticism, or doctrinal councils."
+        : saint.era === "Medieval"
+        ? "Contributed to medieval Christian spirituality, scholarship, governance, or monastic reform."
+        : saint.era === "Early Modern"
+        ? "Helped shape global missions, education, and spiritual renewal during the 16th–18th centuries."
+        : "Served the Church and humanity through charity, education, or heroic witness.";
+      return `${eraDesc} ${saint.role ? `Remembered especially as ${saint.role.toLowerCase()}.` : `Venerated within the ${saint.tag || "universal Christian"} heritage.`}`;
+    }
+
+    const SAINT_DETAILS_DB = {
+      "St. Francis of Assisi": { patronage: "Animals, ecology, Italy, merchants", lived: "1181 – 1226", youtube: [{ title: "The Life of St. Francis of Assisi (Documentary)", url: "https://www.youtube.com/results?search_query=St+Francis+of+Assisi+life+story+documentary" }] },
+      "St. Alphonsa of the Immaculate Conception": { patronage: "The sick, suffering, Kerala Catholics", lived: "1910 – 1946", youtube: [{ title: "Life Story of St. Alphonsa of Bharananganam", url: "https://www.youtube.com/results?search_query=St+Alphonsa+life+story+Bharananganam" }] },
+      "St. Kuriakose Elias Chavara": { patronage: "Education, social reform, CMI congregation", lived: "1805 – 1871", youtube: [{ title: "St. Kuriakose Elias Chavara Documentary", url: "https://www.youtube.com/results?search_query=St+Kuriakose+Elias+Chavara+life+story" }] },
+      "St. Thomas": { patronage: "India, architects, builders, theologians", lived: "1st Century AD", youtube: [{ title: "St. Thomas the Apostle & Christianity in India", url: "https://www.youtube.com/results?search_query=St+Thomas+the+Apostle+India+Kerala+history" }] },
+      "St. Mother Teresa": { patronage: "Missionaries of Charity, the poor", lived: "1910 – 1997", youtube: [{ title: "Mother Teresa of Calcutta — Documentary", url: "https://www.youtube.com/results?search_query=Mother+Teresa+of+Calcutta+documentary" }] }
+    };
+
+    function getSaintDetails(saint) {
+      const db = SAINT_DETAILS_DB[saint.name] || {};
+      const youtube = db.youtube && db.youtube.length ? db.youtube : [
+        { title: `${saint.name} — Life Story & Biography`, url: `https://www.youtube.com/results?search_query=${encodeURIComponent(saint.name + " life story biography")}` },
+        { title: `${saint.name} — Documentary & Reflection`, url: `https://www.youtube.com/results?search_query=${encodeURIComponent(saint.name + " documentary saint")}` }
+      ];
+      return { patronage: db.patronage || saint.role || `${saint.tag || "Christian"} tradition`, lived: db.lived || saint.era || "Historical", youtube };
+    }
+
+    let savedSaints = new Set(JSON.parse(localStorage.getItem("saintmap_saved_saints") || "[]"));
+    function persistSavedSaints() {
+      localStorage.setItem("saintmap_saved_saints", JSON.stringify(Array.from(savedSaints)));
+      const badge = document.getElementById("saved-count-badge");
+      if (badge) badge.textContent = String(savedSaints.size);
+    }
+    function toggleSaveSaint(name) {
+      savedSaints.has(name) ? savedSaints.delete(name) : savedSaints.add(name);
+      persistSavedSaints();
+    }
+
+    RAW_CATEGORIES.forEach((cat) => {
+      cat.saints = cat.saints.map((s) => ({ ...s, tag: s.tag || cat.label }));
+      CATEGORY_MAP[cat.id] = cat;
+
+      if (cat.countries && cat.countries.length > 0) {
+        cat.countries.forEach((iso) => {
+          if (!COUNTRY_DATA[iso]) {
+            const meta = COUNTRY_META[iso] || { name: cat.label, coords: cat.coords || [0, 20] };
+            COUNTRY_DATA[iso] = { iso, name: meta.name, coords: meta.coords, tags: [], saints: [] };
+          }
+          if (!COUNTRY_DATA[iso].tags.includes(cat.label)) COUNTRY_DATA[iso].tags.push(cat.label);
+          cat.saints.forEach((s) => {
+            if (!COUNTRY_DATA[iso].saints.some((ex) => ex.name === s.name)) COUNTRY_DATA[iso].saints.push(s);
+          });
+        });
+      }
+
+      cat.saints.forEach((s) => {
+        GLOBAL_SEARCH_INDEX.push({
+          saintName: s.name, tag: cat.label, note: s.note || "",
+          countryId: cat.countries && cat.countries[0] ? cat.countries[0] : null,
+          catId: cat.id
+        });
+      });
+    });
+
+    // =========================================================================
+    // 2. PEACEFUL ANIMATED BACKGROUND (CANVAS MOTES + COMPASS RINGS)
+    // =========================================================================
+    let bgMotionEnabled = localStorage.getItem("saintmap_bg_motion") !== "off";
+
+    function applyBgMotionState() {
+      document.body.classList.toggle("bg-motion-off", !bgMotionEnabled);
+      const btn = document.getElementById("toggle-bg-motion-btn");
+      const indicator = document.getElementById("bg-motion-indicator");
+      if (btn) btn.setAttribute("aria-pressed", String(bgMotionEnabled));
+      if (indicator) {
+        indicator.classList.toggle("bg-[#9c7424]", bgMotionEnabled);
+        indicator.classList.toggle("pulse-dot", bgMotionEnabled);
+        indicator.classList.toggle("bg-[#b8ad99]", !bgMotionEnabled);
+      }
+    }
+
+    function initStarfield() {
+      const canvas = document.getElementById("starfield");
+      if (!canvas) return;
+      const sctx = canvas.getContext("2d");
+      let sw = 0, sh = 0;
+      const resize = () => { sw = canvas.width = window.innerWidth; sh = canvas.height = window.innerHeight; };
+      resize();
+      window.addEventListener("resize", resize);
+
+      const motes = Array.from({ length: 40 }, () => ({
+        x: Math.random() * sw,
+        y: Math.random() * sh,
+        vx: (Math.random() - 0.5) * 0.16,
+        vy: -Math.random() * 0.14 - 0.04,
+        r: Math.random() * 2.2 + 0.9,
+        alpha: Math.random() * 0.35 + 0.15,
+        phase: Math.random() * Math.PI * 2,
+        warm: Math.random() > 0.35
+      }));
+
+      let angle = 0;
+      let frameTime = 0;
+
+      function drawFrame() {
+        sctx.clearRect(0, 0, sw, sh);
+        const cx = sw / 2, cy = sh / 2, maxR = Math.max(sw, sh) * 0.45;
+        if (bgMotionEnabled) {
+          angle += 0.0005;
+          frameTime += 0.015;
+        }
+
+        sctx.save();
+        sctx.translate(cx, cy);
+        sctx.rotate(angle);
+        sctx.strokeStyle = "rgba(156, 116, 36, 0.09)";
+        sctx.lineWidth = 1;
+        sctx.setLineDash([6, 12]);
+        sctx.beginPath(); sctx.arc(0, 0, maxR * 0.62, 0, Math.PI * 2); sctx.stroke();
+        sctx.beginPath(); sctx.arc(0, 0, maxR * 0.85, 0, Math.PI * 2); sctx.stroke();
+        sctx.restore();
+
+        motes.forEach((m) => {
+          if (bgMotionEnabled) {
+            m.x += m.vx + Math.sin(frameTime + m.phase) * 0.08;
+            m.y += m.vy;
+            if (m.y < -12) { m.y = sh + 12; m.x = Math.random() * sw; }
+            if (m.x < -12) m.x = sw + 12;
+            if (m.x > sw + 12) m.x = -12;
+          }
+          const twinkle = bgMotionEnabled ? (0.7 + 0.3 * Math.sin(frameTime * 1.4 + m.phase)) : 0.7;
+          const a = m.alpha * twinkle;
+          const grad = sctx.createRadialGradient(m.x, m.y, 0, m.x, m.y, m.r * 3.4);
+          if (m.warm) {
+            grad.addColorStop(0, `rgba(182, 140, 56, ${a})`);
+            grad.addColorStop(1, "rgba(182, 140, 56, 0)");
+          } else {
+            grad.addColorStop(0, `rgba(122, 148, 186, ${a})`);
+            grad.addColorStop(1, "rgba(122, 148, 186, 0)");
+          }
+          sctx.beginPath();
+          sctx.arc(m.x, m.y, m.r * 3.4, 0, Math.PI * 2);
+          sctx.fillStyle = grad;
+          sctx.fill();
+        });
+
+        requestAnimationFrame(drawFrame);
+      }
+      requestAnimationFrame(drawFrame);
+    }
+
+    // =========================================================================
+    // 3. INTERACTIVE 3D ORTHOGRAPHIC GLOBE
+    // =========================================================================
+    const globeStage = document.getElementById("globe-stage");
+    const globeCanvas = document.getElementById("globe-canvas");
+    const ctx = globeCanvas.getContext("2d");
+    const tooltip = document.getElementById("globe-tooltip");
+    const tooltipCountry = document.getElementById("tooltip-country");
+    const tooltipBadge = document.getElementById("tooltip-badge");
+    const tooltipSub = document.getElementById("tooltip-sub");
+
+    let width = window.innerWidth, height = window.innerHeight;
+    let baseScale = Math.min(width, height) * 0.36;
+    let currentScale = baseScale, targetScale = baseScale;
+    let rotation = [-15, -26, 0], autoRotate = true, isDragging = false, isHoveringGlobe = false, pointerMoved = false;
+    let dragStart = [0, 0], rotStart = [0, 0, 0], worldFeatures = [], hoveredFeature = null, selectedCountryIso = null, activePillId = null;
+    let currentEraFilter = "All", currentTagFilter = "All", corridorSaints = [], corridorCardEls = [], corridorScrollZ = 0, corridorTargetZ = 0;
+
+    const projection = d3.geoOrthographic().rotate(rotation).clipAngle(90);
+    const path = d3.geoPath(projection, ctx);
+    const graticule = d3.geoGraticule().step([20, 20])();
+    const padIso = (id) => String(id).padStart(3, "0");
+
+    function resizeGlobe() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      width = window.innerWidth; height = window.innerHeight;
+      globeCanvas.width = width * dpr; globeCanvas.height = height * dpr;
+      globeCanvas.style.width = `${width}px`; globeCanvas.style.height = `${height}px`;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const prevBase = baseScale;
+      baseScale = width < 640 ? Math.min(width * 0.44, height * 0.32) : Math.min(width, height) * 0.36;
+      if (Math.abs(currentScale - prevBase) < 2) { currentScale = baseScale; targetScale = baseScale; }
+      projection.translate([width / 2, height / 2]).scale(currentScale);
+      renderGlobe();
+    }
+
+    function renderGlobe() {
+      ctx.clearRect(0, 0, width, height);
+      const [cx, cy] = projection.translate(), r = projection.scale();
+      const haloGrad = ctx.createRadialGradient(cx, cy, r * 0.96, cx, cy, r * 1.14);
+      haloGrad.addColorStop(0, "rgba(182, 142, 62, 0.22)"); haloGrad.addColorStop(0.5, "rgba(182, 142, 62, 0.08)"); haloGrad.addColorStop(1, "rgba(236, 239, 246, 0)");
+      ctx.beginPath(); ctx.arc(cx, cy, r * 1.14, 0, Math.PI * 2); ctx.fillStyle = haloGrad; ctx.fill();
+
+      const oceanGrad = ctx.createRadialGradient(cx - r * 0.25, cy - r * 0.25, r * 0.05, cx, cy, r);
+      oceanGrad.addColorStop(0, "#d7e1f4"); oceanGrad.addColorStop(0.65, "#cbd6ee"); oceanGrad.addColorStop(1, "#bdcbe8");
+      ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fillStyle = oceanGrad; ctx.fill();
+
+      ctx.beginPath(); path(graticule); ctx.strokeStyle = "rgba(120, 138, 174, 0.14)"; ctx.lineWidth = 0.5; ctx.stroke();
+
+      for (const feature of worldFeatures) {
+        const iso = padIso(feature.id), data = COUNTRY_DATA[iso], hasSaints = Boolean(data);
+        const isHovered = hoveredFeature && hoveredFeature.id === feature.id;
+        const isSelected = selectedCountryIso && iso === selectedCountryIso;
+        ctx.beginPath(); path(feature);
+        if (isSelected) { ctx.fillStyle = "#d9b760"; ctx.fill(); ctx.strokeStyle = "#8a6214"; ctx.lineWidth = 1.4; ctx.stroke(); }
+        else if (isHovered) { ctx.fillStyle = hasSaints ? "#dfc274" : "#eef2f9"; ctx.fill(); ctx.strokeStyle = hasSaints ? "#966d1d" : "#6c7f9e"; ctx.lineWidth = 1.15; ctx.stroke(); }
+        else if (hasSaints) { ctx.fillStyle = "#e8d192"; ctx.fill(); ctx.strokeStyle = "#b0904c"; ctx.lineWidth = 0.7; ctx.stroke(); }
+        else { ctx.fillStyle = "#fafbf8"; ctx.fill(); ctx.strokeStyle = "#9aa8c2"; ctx.lineWidth = 0.65; ctx.stroke(); }
+      }
+
+      ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.lineWidth = 2; ctx.strokeStyle = "#9a7424"; ctx.stroke();
+      const specGrad = ctx.createRadialGradient(cx - r * 0.38, cy - r * 0.38, 0, cx - r * 0.38, cy - r * 0.38, r * 0.9);
+      specGrad.addColorStop(0, "rgba(255, 255, 255, 0.45)"); specGrad.addColorStop(0.5, "rgba(255, 250, 238, 0.12)"); specGrad.addColorStop(1, "rgba(255, 255, 255, 0)");
+      ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fillStyle = specGrad; ctx.fill();
+    }
+
+    let lastTime = performance.now();
+    function tick(now) {
+      const dt = Math.min(now - lastTime, 50); lastTime = now;
+      if (autoRotate && !isDragging && !isHoveringGlobe && !selectedCountryIso && !activePillId) {
+        rotation[0] += dt * 0.008; projection.rotate(rotation);
+      }
+      if (Math.abs(targetScale - currentScale) > 0.2) {
+        currentScale += (targetScale - currentScale) * 0.1; projection.scale(currentScale);
+      }
+      renderGlobe();
+      requestAnimationFrame(tick);
+    }
+
+    function findCountryAt(clientX, clientY) {
+      const rect = globeCanvas.getBoundingClientRect();
+      const x = clientX - rect.left, y = clientY - rect.top;
+      const [cx, cy] = projection.translate();
+      if (Math.hypot(x - cx, y - cy) > projection.scale()) return null;
+      const geo = projection.invert([x, y]);
+      if (!geo) return null;
+      for (let i = 0; i < worldFeatures.length; i++) if (d3.geoContains(worldFeatures[i], geo)) return worldFeatures[i];
+      return null;
+    }
+
+    function flyToCoords(lon, lat, zoomMultiplier = 1.65) {
+      const startRot = [...rotation], endRot = [-lon, -lat, 0], interpolateRot = d3.interpolate(startRot, endRot);
+      const startScale = currentScale, endScale = Math.min(baseScale * zoomMultiplier, Math.min(width, height) * 0.65);
+      const duration = 850, startTime = performance.now();
+      function animateFly(now) {
+        const t = Math.min(1, (now - startTime) / duration);
+        const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+        rotation = interpolateRot(eased); projection.rotate(rotation);
+        currentScale = startScale + (endScale - startScale) * eased; targetScale = currentScale; projection.scale(currentScale);
+        if (t < 1) requestAnimationFrame(animateFly);
+      }
+      requestAnimationFrame(animateFly);
+    }
+
+    globeCanvas.addEventListener("pointerdown", (e) => {
+      isDragging = true; pointerMoved = false; dragStart = [e.clientX, e.clientY]; rotStart = [...rotation];
+      globeCanvas.setPointerCapture(e.pointerId);
+    });
+    globeCanvas.addEventListener("pointermove", (e) => {
+      if (isDragging) {
+        const dx = e.clientX - dragStart[0], dy = e.clientY - dragStart[1];
+        if (Math.hypot(dx, dy) > 4) pointerMoved = true;
+        const sensitivity = 0.25 * (baseScale / currentScale);
+        rotation = [rotStart[0] + dx * sensitivity, Math.max(-80, Math.min(80, rotStart[1] - dy * sensitivity)), 0];
+        projection.rotate(rotation); tooltip.classList.remove("visible"); return;
+      }
+      if (e.pointerType === "touch") return;
+      const feature = findCountryAt(e.clientX, e.clientY);
+      hoveredFeature = feature; isHoveringGlobe = Boolean(feature);
+      if (feature) {
+        globeCanvas.style.cursor = "pointer";
+        const iso = padIso(feature.id), data = COUNTRY_DATA[iso];
+        tooltipCountry.textContent = data ? data.name : (feature.properties?.name || "Region");
+        const count = data ? data.saints.length : 0;
+        tooltipBadge.textContent = count === 1 ? "1 Saint" : count > 1 ? `${count} Saints` : "Explore";
+        tooltipSub.textContent = count > 0 ? `${data.tags.join(" • ")} — Click to explore` : "No entries in current dataset";
+        tooltip.style.left = `${e.clientX}px`; tooltip.style.top = `${e.clientY}px`; tooltip.classList.add("visible");
+      } else { globeCanvas.style.cursor = "grab"; tooltip.classList.remove("visible"); }
+    });
+    globeCanvas.addEventListener("pointerup", (e) => {
+      if (!isDragging) return; isDragging = false; globeCanvas.releasePointerCapture(e.pointerId);
+      if (!pointerMoved) {
+        const feature = findCountryAt(e.clientX, e.clientY);
+        if (feature && COUNTRY_DATA[padIso(feature.id)]) openCountryDrawer(padIso(feature.id));
+      }
+    });
+    globeCanvas.addEventListener("pointerleave", () => { hoveredFeature = null; isHoveringGlobe = false; tooltip.classList.remove("visible"); });
+    globeCanvas.addEventListener("wheel", (e) => {
+      e.preventDefault(); targetScale = Math.max(baseScale * 0.72, Math.min(baseScale * 2.6, targetScale - e.deltaY * 0.4));
+    }, { passive: false });
+
+    // =========================================================================
+    // 4. DRAWER, CORRIDOR & MODAL
+    // =========================================================================
+    const drawer = document.getElementById("saints-drawer"), drawerName = document.getElementById("drawer-country-name");
+    const drawerSubtitle = document.getElementById("drawer-subtitle"), drawerFootnote = document.getElementById("drawer-footnote");
+    const drawerCount = document.getElementById("drawer-saint-count"), drawerSearch = document.getElementById("drawer-search");
+    const eraFilters = document.getElementById("era-filters"), tagFilters = document.getElementById("tag-filters");
+    const drawerBody = document.getElementById("drawer-body"), globeHint = document.getElementById("globe-hint");
+    const cloudVeil = document.getElementById("cloud-veil"), corridorOverlay = document.getElementById("corridor-overlay");
+    const corridorRegionTitle = document.getElementById("corridor-region-title"), corridorCardsLayer = document.getElementById("corridor-cards-layer");
+    const corridorLandPlane = document.getElementById("corridor-land-plane"), corridorProgressBadge = document.getElementById("corridor-progress-badge");
+    const saintDetailModal = document.getElementById("saint-detail-modal"), modalSaintImg = document.getElementById("modal-saint-img");
+    const modalSaintTag = document.getElementById("modal-saint-tag"), modalSaintEra = document.getElementById("modal-saint-era");
+    const modalSaintName = document.getElementById("modal-saint-name"), modalSaintMeta = document.getElementById("modal-saint-meta");
+    const modalSaintNote = document.getElementById("modal-saint-note"), modalSaintBio = document.getElementById("modal-saint-bio");
+    const modalExtraNotes = document.getElementById("modal-extra-notes"), modalFactsGrid = document.getElementById("modal-facts-grid");
+    const modalYoutubeLinks = document.getElementById("modal-youtube-links"), modalPrevBtn = document.getElementById("modal-prev-btn");
+    const modalNextBtn = document.getElementById("modal-next-btn"), modalCopyBtn = document.getElementById("modal-copy-btn");
+    const modalSaveBtn = document.getElementById("modal-save-btn"), modalSaveIcon = document.getElementById("modal-save-icon"), modalSaveLabel = document.getElementById("modal-save-label");
+
+    let currentDrawerSaints = [], currentModalSaint = null, currentModalList = [], currentModalIndex = -1, corridorMaxZ = 0, corridorAnimId = null;
+    const SAINT_IMAGE_CACHE = new Map();
+
+    function createFallbackPortraitSvg(name) {
+      const initials = (name || "S").replace(/^(saints?|st\.?)\s+/i, "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 420">
+        <defs><radialGradient id="halo" cx="50%" cy="38%" r="42%"><stop offset="0%" stop-color="#fff8e3"/><stop offset="55%" stop-color="#e7c675" stop-opacity="0.72"/><stop offset="100%" stop-color="#c99f4c" stop-opacity="0"/></radialGradient>
+        <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#efe3c9"/><stop offset="100%" stop-color="#d4bc92"/></linearGradient></defs>
+        <rect width="320" height="420" fill="url(#bg)"/><circle cx="160" cy="158" r="118" fill="url(#halo)"/>
+        <circle cx="160" cy="158" r="76" fill="none" stroke="#9e6d24" stroke-width="2" opacity="0.55"/>
+        <circle cx="160" cy="158" r="66" fill="none" stroke="#9e6d24" stroke-width="1" stroke-dasharray="4 4" opacity="0.45"/>
+        <path d="M160 44v34M143 61h34" stroke="#8f5f14" stroke-width="2.5" stroke-linecap="round" opacity="0.75"/>
+        <text x="160" y="174" text-anchor="middle" font-family="Cinzel, Georgia, serif" font-size="48" font-weight="600" fill="#6b4510">${initials}</text>
+        <path d="M88 380c12-66 44-96 72-96s60 30 72 96" fill="#9c7944" opacity="0.28"/></svg>`;
+      return "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(svg);
+    }
+
+    async function fetchSaintPortrait(name) {
+      if (SAINT_IMAGE_CACHE.has(name)) return SAINT_IMAGE_CACHE.get(name);
+      const fallback = createFallbackPortraitSvg(name);
+      try {
+        const res = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(name.replace(/^St\.\s+/i, "Saint "))}`);
+        if (res.ok) {
+          const data = await res.json();
+          const imgUrl = data?.originalimage?.source || data?.thumbnail?.source;
+          if (imgUrl) { SAINT_IMAGE_CACHE.set(name, imgUrl); return imgUrl; }
+        }
+      } catch (_) {}
+      SAINT_IMAGE_CACHE.set(name, fallback);
+      return fallback;
+    }
+
+    function triggerCloudFlyThrough(onMidpoint) {
+      cloudVeil.classList.remove("active"); void cloudVeil.offsetWidth; cloudVeil.classList.add("active");
+      setTimeout(() => { if (onMidpoint) onMidpoint(); }, 420);
+      setTimeout(() => { cloudVeil.classList.remove("active"); }, 1400);
+    }
+
+    function openCorridorView(title, saints) {
+      corridorSaints = saints || []; corridorRegionTitle.textContent = title;
+      corridorCardsLayer.innerHTML = ""; corridorCardEls = []; corridorScrollZ = 0; corridorTargetZ = 0;
+      corridorMaxZ = Math.max(0, corridorSaints.length - 1);
+      corridorSaints.forEach((s, idx) => {
+        const card = document.createElement("article");
+        card.className = "corridor-card"; card.dataset.index = idx;
+        card.innerHTML = `
+          <div class="corridor-card-img-wrap"><img src="${createFallbackPortraitSvg(s.name)}" alt="${s.name}" loading="lazy" /></div>
+          <div class="corridor-card-footer">
+            <div class="text-[9px] uppercase tracking-widest text-[#8f611d] font-semibold">${s.tag || title}</div>
+            <h4 class="font-serif-sacred text-xs sm:text-sm font-semibold text-[#2d2418] leading-tight mt-0.5 line-clamp-2">${s.name}</h4>
+            ${s.feast ? `<p class="text-[10px] text-[#6e604b] mt-0.5">Feast: ${s.feast}</p>` : ""}
+          </div>`;
+        card.addEventListener("click", () => openSaintModal(s));
+        corridorCardsLayer.appendChild(card); corridorCardEls.push(card);
+        fetchSaintPortrait(s.name).then((url) => { const img = card.querySelector("img"); if (img && url) img.src = url; });
+      });
+      corridorOverlay.classList.add("open");
+      if (!corridorAnimId) animateCorridor();
+    }
+
+    function animateCorridor() {
+      corridorScrollZ += (corridorTargetZ - corridorScrollZ) * 0.11;
+      corridorLandPlane.style.backgroundPosition = `0px ${(corridorScrollZ * 90) % 90}px`;
+      const activeIdx = Math.min(corridorSaints.length, Math.max(1, Math.round(corridorScrollZ) + 1));
+      corridorProgressBadge.textContent = corridorSaints.length ? `${activeIdx} / ${corridorSaints.length}` : "0 / 0";
+      const spreadBase = window.innerWidth < 640 ? 24 : 23;
+      corridorCardEls.forEach((card, i) => {
+        const depth = i - corridorScrollZ;
+        if (depth < -1.15 || depth > 7.5) { card.style.opacity = "0"; card.style.pointerEvents = "none"; return; }
+        const side = i % 2 === 0 ? -1 : 1, norm = Math.max(0, depth);
+        const perspectiveScale = depth < 0 ? 1 + Math.abs(depth) * 0.42 : 1 / (1 + norm * 0.38);
+        const xVw = side * (spreadBase / (1 + Math.max(0, depth) * 0.36));
+        const yVh = depth < 0 ? depth * -28 : 12 - (1 - 1 / (1 + norm * 0.42)) * 46;
+        const fade = depth < 0 ? Math.max(0, 1 + depth * 0.95) : Math.max(0, 1 - depth / 6.8);
+        const blur = depth > 1.8 ? Math.min(4, (depth - 1.8) * 0.9) : 0;
+        card.style.transform = `translate(-50%, -50%) translate3d(${xVw}vw, ${yVh}vh, 0) scale(${perspectiveScale}) perspective(900px) rotateY(${side * -12}deg)`;
+        card.style.opacity = fade.toFixed(3); card.style.zIndex = String(Math.round(500 - depth * 40));
+        card.style.filter = blur > 0.2 ? `blur(${blur.toFixed(1)}px)` : "none";
+        card.style.pointerEvents = fade > 0.22 && depth > -0.55 ? "auto" : "none";
+      });
+      if (corridorOverlay.classList.contains("open")) corridorAnimId = requestAnimationFrame(animateCorridor);
+      else corridorAnimId = null;
+    }
+
+    function openSaintModal(saint) {
+      currentModalSaint = saint;
+      modalSaintImg.src = SAINT_IMAGE_CACHE.get(saint.name) || createFallbackPortraitSvg(saint.name);
+      modalSaintImg.alt = saint.name;
+      modalSaintTag.textContent = saint.tag || "Saint";
+      modalSaintEra.textContent = saint.era || "Historical";
+      modalSaintName.textContent = saint.name;
+      modalSaintMeta.textContent = [saint.role, saint.feast ? `Feast: ${saint.feast}` : ""].filter(Boolean).join(" • ");
+      if (saint.note) { modalSaintNote.textContent = `Origin note: ${saint.note}`; modalSaintNote.classList.remove("hidden"); }
+      else modalSaintNote.classList.add("hidden");
+      modalSaintBio.textContent = saint.bio || `Venerated Christian saint associated with the ${saint.tag || "regional"} tradition.`;
+      modalExtraNotes.innerHTML = `<div class="font-semibold uppercase tracking-wider text-[10px] text-[#8f611d]">Historical &amp; Devotional Notes</div><p>${getExtraNoteForSaint(saint)}</p>`;
+      const details = getSaintDetails(saint);
+      modalFactsGrid.innerHTML = `
+        <div class="bg-white/65 border border-[#78603e]/15 rounded-xl px-3 py-2"><div class="text-[9px] uppercase tracking-wider text-[#8f611d] font-semibold">Lived / Era</div><div class="text-[#2d2418] font-medium mt-0.5">${details.lived}</div></div>
+        <div class="bg-white/65 border border-[#78603e]/15 rounded-xl px-3 py-2"><div class="text-[9px] uppercase tracking-wider text-[#8f611d] font-semibold">Patronage / Role</div><div class="text-[#2d2418] font-medium mt-0.5 line-clamp-2">${details.patronage}</div></div>`;
+      modalYoutubeLinks.innerHTML = details.youtube.map((vid) => `
+        <a href="${vid.url}" target="_blank" rel="noopener noreferrer" class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/75 border border-[#b91c1c]/20 hover:border-[#b91c1c]/55 hover:bg-[#fef2f2] transition-colors group">
+          <span class="text-xs font-medium text-[#2d2418] group-hover:text-[#991b1b] truncate">${vid.title}</span>
+          <span class="text-[10px] font-semibold text-[#b91c1c] shrink-0">Open ↗</span>
+        </a>`).join("");
+      const activePool = corridorOverlay.classList.contains("open") && corridorSaints.length ? corridorSaints : (currentDrawerSaints.length ? currentDrawerSaints : [saint]);
+      currentModalList = activePool; currentModalIndex = activePool.findIndex((x) => x.name === saint.name);
+      modalPrevBtn.disabled = currentModalList.length <= 1; modalNextBtn.disabled = currentModalList.length <= 1;
+      const isSaved = savedSaints.has(saint.name);
+      modalSaveIcon.textContent = isSaved ? "★" : "☆"; modalSaveLabel.textContent = isSaved ? "Saved" : "Save";
+      saintDetailModal.classList.add("open");
+      fetchSaintPortrait(saint.name).then((url) => { if (url && modalSaintName.textContent === saint.name) modalSaintImg.src = url; });
+    }
+
+    modalPrevBtn.addEventListener("click", () => { if (currentModalList.length > 1) openSaintModal(currentModalList[(currentModalIndex - 1 + currentModalList.length) % currentModalList.length]); });
+    modalNextBtn.addEventListener("click", () => { if (currentModalList.length > 1) openSaintModal(currentModalList[(currentModalIndex + 1) % currentModalList.length]); });
+    modalCopyBtn.addEventListener("click", async () => {
+      if (!currentModalSaint) return;
+      try {
+        await navigator.clipboard.writeText(`${currentModalSaint.name} (${currentModalSaint.tag || "Saint"}${currentModalSaint.feast ? ` • Feast: ${currentModalSaint.feast}` : ""})\n${currentModalSaint.bio || getExtraNoteForSaint(currentModalSaint)}`);
+        modalCopyBtn.textContent = "Copied!"; setTimeout(() => (modalCopyBtn.textContent = "Copy Summary"), 1500);
+      } catch (_) {}
+    });
+    modalSaveBtn.addEventListener("click", () => {
+      if (!currentModalSaint) return; toggleSaveSaint(currentModalSaint.name);
+      const isSaved = savedSaints.has(currentModalSaint.name);
+      modalSaveIcon.textContent = isSaved ? "★" : "☆"; modalSaveLabel.textContent = isSaved ? "Saved" : "Save";
+      if (drawer.classList.contains("open")) renderDrawerSaints();
+    });
+    function closeSaintModal() { saintDetailModal.classList.remove("open"); }
+    function closeCorridorView() {
+      corridorOverlay.classList.remove("open"); selectedCountryIso = null; activePillId = null; updateActivePills();
+      globeStage.style.transform = "translateX(0)"; targetScale = baseScale; if (globeHint) globeHint.style.opacity = "1";
+    }
+
+    corridorOverlay.addEventListener("wheel", (e) => { e.preventDefault(); corridorTargetZ = Math.max(0, Math.min(corridorMaxZ, corridorTargetZ + e.deltaY * 0.0042)); }, { passive: false });
+    let corridorTouchY = null;
+    corridorOverlay.addEventListener("touchstart", (e) => { if (e.touches.length === 1) corridorTouchY = e.touches[0].clientY; }, { passive: true });
+    corridorOverlay.addEventListener("touchmove", (e) => {
+      if (corridorTouchY === null || e.touches.length !== 1) return;
+      const dy = corridorTouchY - e.touches[0].clientY; corridorTouchY = e.touches[0].clientY;
+      corridorTargetZ = Math.max(0, Math.min(corridorMaxZ, corridorTargetZ + dy * 0.012));
+    }, { passive: true });
+    corridorOverlay.addEventListener("touchend", () => { corridorTouchY = null; });
+
+    document.getElementById("corridor-prev-btn").addEventListener("click", () => { corridorTargetZ = Math.max(0, corridorTargetZ - 1); });
+    document.getElementById("corridor-next-btn").addEventListener("click", () => { corridorTargetZ = Math.min(corridorMaxZ, corridorTargetZ + 1); });
+    document.getElementById("corridor-back-btn").addEventListener("click", closeCorridorView);
+    document.getElementById("open-list-drawer-btn").addEventListener("click", () => drawer.classList.add("open"));
+    document.getElementById("close-saint-modal-btn").addEventListener("click", closeSaintModal);
+    saintDetailModal.addEventListener("click", (e) => { if (e.target === saintDetailModal) closeSaintModal(); });
+
+    function openCountryDrawer(iso, initialTag = "All", highlightQuery = "") {
+      const data = COUNTRY_DATA[iso]; if (!data) return;
+      selectedCountryIso = iso; activePillId = null; updateActivePills(); tooltip.classList.remove("visible");
+      flyToCoords(data.coords[0], data.coords[1], 2.25); if (globeHint) globeHint.style.opacity = "0";
+      drawerName.textContent = data.name; drawerSubtitle.textContent = `Regions & traditions represented: ${data.tags.join(", ")}.`;
+      drawerFootnote.classList.add("hidden");
+      currentDrawerSaints = data.saints; currentEraFilter = "All"; currentTagFilter = initialTag; drawerSearch.value = highlightQuery;
+      buildDrawerEraFilters(data.saints); buildDrawerTagFilters(data.tags); renderDrawerSaints();
+      triggerCloudFlyThrough(() => openCorridorView(data.name, data.saints));
+    }
+
+    function openCategoryDrawer(catId, highlightQuery = "") {
+      const cat = CATEGORY_MAP[catId]; if (!cat) return;
+      activePillId = catId; selectedCountryIso = cat.countries.length > 0 ? cat.countries[0] : null;
+      updateActivePills(); tooltip.classList.remove("visible");
+      if (cat.coords) flyToCoords(cat.coords[0], cat.coords[1], 2.15);
+      if (globeHint) globeHint.style.opacity = "0";
+      drawerName.textContent = cat.label; drawerSubtitle.textContent = cat.subtitle || "Regional & historical saint index";
+      if (cat.footnote) { drawerFootnote.textContent = cat.footnote; drawerFootnote.classList.remove("hidden"); }
+      else drawerFootnote.classList.add("hidden");
+      currentDrawerSaints = cat.saints; currentEraFilter = "All"; currentTagFilter = "All"; drawerSearch.value = highlightQuery;
+      buildDrawerEraFilters(cat.saints); tagFilters.innerHTML = ""; renderDrawerSaints();
+      triggerCloudFlyThrough(() => openCorridorView(cat.label, cat.saints));
+    }
+
+    function buildDrawerEraFilters(saints) {
+      const eras = Array.from(new Set(saints.map((s) => s.era).filter(Boolean)));
+      if (eras.length <= 1) { eraFilters.innerHTML = ""; return; }
+      const options = ["All", ...eras];
+      eraFilters.innerHTML = options.map((e) => `<button data-era="${e}" class="jump-pill ${currentEraFilter === e ? "active" : ""} text-[11px] px-3 py-1 rounded-full cursor-pointer">${e}</button>`).join("");
+      eraFilters.querySelectorAll("button[data-era]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          currentEraFilter = btn.dataset.era;
+          eraFilters.querySelectorAll("button[data-era]").forEach((b) => b.classList.toggle("active", b === btn));
+          renderDrawerSaints();
+        });
+      });
+    }
+
+    function buildDrawerTagFilters(tags) {
+      if (tags.length <= 1) { tagFilters.innerHTML = ""; return; }
+      tagFilters.innerHTML = ["All", ...tags].map((t) => `<button data-tag="${t}" class="jump-pill ${currentTagFilter === t ? "active" : ""} text-[11px] px-3 py-1 rounded-full cursor-pointer">${t}</button>`).join("");
+      tagFilters.querySelectorAll("button[data-tag]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          currentTagFilter = btn.dataset.tag;
+          tagFilters.querySelectorAll("button[data-tag]").forEach((b) => b.classList.toggle("active", b === btn));
+          renderDrawerSaints();
+        });
+      });
+    }
+
+    function renderDrawerSaints() {
+      const q = drawerSearch.value.trim().toLowerCase();
+      const filtered = currentDrawerSaints.filter((s) => {
+        const matchTag = currentTagFilter === "All" || s.tag === currentTagFilter;
+        const matchEra = currentEraFilter === "All" || s.era === currentEraFilter;
+        const matchQ = !q || s.name.toLowerCase().includes(q) || (s.tag && s.tag.toLowerCase().includes(q)) || (s.era && s.era.toLowerCase().includes(q)) || (s.role && s.role.toLowerCase().includes(q)) || (s.bio && s.bio.toLowerCase().includes(q)) || (s.note && s.note.toLowerCase().includes(q));
+        return matchTag && matchEra && matchQ;
+      });
+      drawerCount.textContent = filtered.length === 1 ? "1 Saint" : `${filtered.length} Saints`;
+      if (filtered.length === 0) { drawerBody.innerHTML = `<div class="text-center py-12 text-xs text-[#6e604b]">No saints match your current filter.</div>`; return; }
+      drawerBody.innerHTML = filtered.map((s, idx) => {
+        const isSaved = savedSaints.has(s.name);
+        return `
+          <div class="saint-card rounded-xl px-4 py-3 space-y-1.5">
+            <div class="flex items-start justify-between gap-3">
+              <div>
+                <h3 class="text-sm font-medium text-[#2d2418] leading-snug">${s.name}</h3>
+                ${s.role || s.feast ? `<p class="text-[11px] text-[#6e604b] mt-0.5">${[s.role, s.feast ? `Feast: ${s.feast}` : ""].filter(Boolean).join(" • ")}</p>` : ""}
+                ${s.note ? `<p class="text-[11px] italic text-[#8f611d] mt-0.5">(${s.note})</p>` : ""}
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button data-save-name="${s.name.replace(/"/g, "&quot;")}" class="text-sm leading-none px-1 text-[#9c7424] hover:scale-110 transition-transform cursor-pointer">${isSaved ? "★" : "☆"}</button>
+                <span class="text-[10px] font-medium px-2 py-0.5 rounded-full bg-[#78603e]/[0.08] border border-[#78603e]/15 text-[#4d3f2c]">${s.tag}</span>
+              </div>
+            </div>
+            ${s.bio ? `<p class="text-[11.5px] leading-relaxed text-[#4f4232]">${s.bio}</p>` : ""}
+            <p class="text-[11px] leading-relaxed text-[#6b5a42] border-t border-[#78603e]/10 pt-1.5">${getExtraNoteForSaint(s)}</p>
+            <div class="flex items-center justify-between gap-2 pt-0.5">
+              <button data-open-modal="${idx}" class="text-[10.5px] font-medium text-[#8f611d] hover:text-[#5c3c0c] cursor-pointer">Open portrait &amp; full details →</button>
+              <a href="${getSaintDetails(s).youtube[0].url}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-[10.5px] font-medium text-[#b91c1c] hover:text-[#7f1d1d]">YouTube ↗</a>
+            </div>
+          </div>`;
+      }).join("");
+      drawerBody.querySelectorAll("button[data-save-name]").forEach((btn) => btn.addEventListener("click", (e) => { e.stopPropagation(); toggleSaveSaint(btn.dataset.saveName); renderDrawerSaints(); }));
+      drawerBody.querySelectorAll("button[data-open-modal]").forEach((btn) => btn.addEventListener("click", () => { const s = filtered[Number(btn.dataset.openModal)]; if (s) openSaintModal(s); }));
+    }
+
+    document.getElementById("saved-saints-btn").addEventListener("click", () => {
+      const list = [], seen = new Set();
+      RAW_CATEGORIES.forEach((cat) => cat.saints.forEach((s) => { if (savedSaints.has(s.name) && !seen.has(s.name)) { seen.add(s.name); list.push(s); } }));
+      drawerName.textContent = "Saved Saints";
+      drawerSubtitle.textContent = list.length ? "Your personal bookmarked pilgrimage list." : "Click the ☆ star on any saint card or modal to save them here.";
+      drawerFootnote.classList.add("hidden");
+      currentDrawerSaints = list; currentEraFilter = "All"; currentTagFilter = "All"; drawerSearch.value = "";
+      buildDrawerEraFilters(list); tagFilters.innerHTML = ""; renderDrawerSaints(); drawer.classList.add("open");
+    });
+
+    document.getElementById("random-saint-btn").addEventListener("click", () => {
+      const all = []; RAW_CATEGORIES.forEach((cat) => cat.saints.forEach((s) => all.push(s)));
+      if (all.length) openSaintModal(all[Math.floor(Math.random() * all.length)]);
+    });
+
+    function initFeaturedSaint() {
+      const candidates = [
+        CATEGORY_MAP.indian?.saints[0], CATEGORY_MAP.italian?.saints[0],
+        CATEGORY_MAP.french?.saints[0], CATEGORY_MAP.american?.saints[0]
+      ].filter(Boolean);
+      const pick = candidates[new Date().getDate() % candidates.length];
+      if (!pick) return;
+      document.getElementById("featured-saint-name").textContent = pick.name;
+      document.getElementById("featured-saint-meta").textContent = [pick.tag, pick.feast ? `Feast: ${pick.feast}` : ""].filter(Boolean).join(" • ");
+      document.getElementById("featured-saint-note").textContent = getExtraNoteForSaint(pick);
+      document.getElementById("explore-featured-btn").addEventListener("click", () => openSaintModal(pick));
+      document.getElementById("dismiss-featured-btn").addEventListener("click", (e) => {
+        e.stopPropagation(); document.getElementById("featured-saint-card").style.display = "none";
+      });
+    }
+
+    drawerSearch.addEventListener("input", renderDrawerSaints);
+    function closeDrawer() {
+      drawer.classList.remove("open"); selectedCountryIso = null; activePillId = null; updateActivePills();
+      globeStage.style.transform = "translateX(0)"; targetScale = baseScale; if (globeHint) globeHint.style.opacity = "1";
+    }
+    document.getElementById("back-to-globe-btn").addEventListener("click", closeDrawer);
+
+    // =========================================================================
+    // 5. GLOBAL SEARCH, PILLS & CONTROLS
+    // =========================================================================
+    const globalSearchInput = document.getElementById("global-search-input");
+    const globalSearchResults = document.getElementById("global-search-results");
+
+    globalSearchInput.addEventListener("input", () => {
+      const q = globalSearchInput.value.trim().toLowerCase();
+      if (!q) { globalSearchResults.classList.add("hidden"); return; }
+      const matches = [];
+      Object.values(COUNTRY_DATA).forEach((c) => {
+        if (c.name.toLowerCase().includes(q)) matches.push({ type: "country", id: c.iso, title: c.name, sub: `${c.saints.length} Saints` });
+      });
+      RAW_CATEGORIES.forEach((cat) => {
+        if (cat.label.toLowerCase().includes(q)) matches.push({ type: "cat", id: cat.id, title: cat.label, sub: `${cat.saints.length} entries` });
+      });
+      GLOBAL_SEARCH_INDEX.forEach((item) => {
+        if (item.saintName.toLowerCase().includes(q) || (item.note && item.note.toLowerCase().includes(q))) {
+          matches.push({ type: "saint", countryId: item.countryId, catId: item.catId, title: item.saintName, sub: `${item.tag}${item.note ? " • " + item.note : ""}` });
+        }
+      });
+      globalSearchResults.innerHTML = matches.length === 0
+        ? `<div class="px-4 py-3 text-xs text-[#6e604b]">No matching saints or regions.</div>`
+        : matches.slice(0, 12).map((m, idx) => `<button data-idx="${idx}" class="w-full text-left px-4 py-2.5 hover:bg-[#a67428]/10 transition-colors border-b border-[#78603e]/10 last:border-b-0 cursor-pointer block"><div class="text-xs font-medium text-[#2d2418]">${m.title}</div><div class="text-[10px] text-[#6e604b]">${m.sub}</div></button>`).join("");
+      globalSearchResults.querySelectorAll("button[data-idx]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const m = matches[Number(btn.dataset.idx)];
+          if (m.type === "country") openCountryDrawer(m.id);
+          else if (m.type === "cat") openCategoryDrawer(m.id);
+          else m.countryId ? openCountryDrawer(m.countryId, "All", m.title) : openCategoryDrawer(m.catId, m.title);
+          globalSearchResults.classList.add("hidden"); globalSearchInput.value = "";
+        });
+      });
+      globalSearchResults.classList.remove("hidden");
+    });
+
+    document.addEventListener("click", (e) => { if (!globalSearchInput.contains(e.target) && !globalSearchResults.contains(e.target)) globalSearchResults.classList.add("hidden"); });
+
+    function buildQuickPills() {
+      const container = document.getElementById("jump-pills-container");
+      container.innerHTML = QUICK_PILL_IDS.filter((id) => Boolean(CATEGORY_MAP[id])).map((id) => {
+        const cat = CATEGORY_MAP[id];
+        return `<button data-cat="${id}" class="jump-pill rounded-full px-3.5 py-1.5 text-[11px] font-medium cursor-pointer">${cat.label}</button>`;
+      }).join("");
+      container.querySelectorAll("button[data-cat]").forEach((btn) => btn.addEventListener("click", () => openCategoryDrawer(btn.dataset.cat)));
+    }
+    function updateActivePills() {
+      document.querySelectorAll("#jump-pills-container button").forEach((b) => b.classList.toggle("active", b.dataset.cat === activePillId));
+    }
+
+    const bgMotionBtn = document.getElementById("toggle-bg-motion-btn");
+    if (bgMotionBtn) {
+      bgMotionBtn.addEventListener("click", () => {
+        bgMotionEnabled = !bgMotionEnabled;
+        localStorage.setItem("saintmap_bg_motion", bgMotionEnabled ? "on" : "off");
+        applyBgMotionState();
+      });
+    }
+
+    const rotateBtn = document.getElementById("toggle-rotate-btn"), rotateIndicator = document.getElementById("rotate-indicator");
+    rotateBtn.addEventListener("click", () => {
+      autoRotate = !autoRotate;
+      rotateIndicator.classList.toggle("bg-[#a67428]", autoRotate);
+      rotateIndicator.classList.toggle("pulse-dot", autoRotate);
+      rotateIndicator.classList.toggle("bg-[#b8ad99]", !autoRotate);
+    });
+    document.getElementById("reset-globe-btn").addEventListener("click", () => {
+      closeDrawer(); rotation = [-15, -26, 0]; projection.rotate(rotation); targetScale = baseScale;
+    });
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        if (saintDetailModal.classList.contains("open")) closeSaintModal();
+        else if (drawer.classList.contains("open")) closeDrawer();
+        else if (corridorOverlay.classList.contains("open")) closeCorridorView();
+      } else if (corridorOverlay.classList.contains("open") && !saintDetailModal.classList.contains("open")) {
+        if (e.key === "ArrowDown" || e.key === "ArrowRight") corridorTargetZ = Math.min(corridorMaxZ, corridorTargetZ + 1);
+        else if (e.key === "ArrowUp" || e.key === "ArrowLeft") corridorTargetZ = Math.max(0, corridorTargetZ - 1);
+      }
+    });
+
+    // =========================================================================
+    // 6. BOOTSTRAP
+    // =========================================================================
+    async function bootstrap() {
+      applyBgMotionState();
+      persistSavedSaints(); initFeaturedSaint(); initStarfield(); buildQuickPills(); resizeGlobe();
+      window.addEventListener("resize", resizeGlobe);
+      try {
+        const world = await d3.json("https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json");
+        worldFeatures = topojson.feature(world, world.objects.countries).features;
+      } catch (err) { console.error("Failed to load world-atlas TopoJSON:", err); }
+      const loader = document.getElementById("loading-overlay");
+      loader.style.opacity = "0"; setTimeout(() => loader.remove(), 700);
+      lastTime = performance.now(); requestAnimationFrame(tick);
+    }
+    window.addEventListener("load", bootstrap);
+  </script>
+</body>
+</html>
